@@ -235,6 +235,7 @@ describe("Website (Console 3)", () => {
       await request(app).put("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).send({ project_key: PROJECT_KEY, personal_api_key: PROJECT_KEY }).expect(400);
       await request(app).put("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).send({ project_key: PROJECT_KEY, host: "https://evil.example.com" }).expect(400);
       await request(app).put("/v1/admin/site/integrations/posthog").set(auth(support)).send({ project_key: PROJECT_KEY }).expect(403);
+      await request(app).put("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).send({ capture_enabled: true }).expect(400);
     });
 
     it("publishes the project key and replay settings to clients, never the personal key", async () => {
@@ -288,7 +289,7 @@ describe("Website (Console 3)", () => {
       const saved = await request(app)
         .put("/v1/admin/site/integrations/posthog")
         .set(auth(superAdmin))
-        .send({ project_key: PROJECT_KEY, capture_enabled: false });
+        .send({ capture_enabled: false });
       expect(saved.body.data).toMatchObject({ has_secret: true, config: { capture_enabled: false, project_id: "12345" } });
       const config = await request(app).get("/v1/site-config").expect(200);
       expect(config.body.data.analytics).toBeNull();

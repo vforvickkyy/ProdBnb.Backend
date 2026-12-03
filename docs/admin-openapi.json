@@ -16744,9 +16744,6 @@
               "schema": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": [
-                  "project_key"
-                ],
                 "properties": {
                   "project_key": {
                     "type": "string",

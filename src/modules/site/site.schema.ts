@@ -57,10 +57,12 @@ export const POSTHOG_HOSTS = ["https://us.i.posthog.com", "https://eu.i.posthog.
 
 export const savePosthogSchema = z
   .object({
+    /** Required the first time; omit afterwards to keep the stored key. */
     project_key: z
       .string()
       .trim()
-      .regex(/^phc_[0-9A-Za-z]{20,80}$/, "That doesn't look like a PostHog project API key (it starts with phc_)."),
+      .regex(/^phc_[0-9A-Za-z]{20,80}$/, "That doesn't look like a PostHog project API key (it starts with phc_).")
+      .optional(),
     /** Where events go. US cloud unless the project was made in the EU. */
     host: z.enum(POSTHOG_HOSTS).default("https://us.i.posthog.com"),
     /** Numeric project id from PostHog's project settings; needed only for the Test button's API check. */

@@ -145,11 +145,13 @@ export async function saveVercel(actorId: string, input: SaveVercelInput): Promi
 export async function savePosthog(actorId: string, input: SavePosthogInput): Promise<SiteIntegrationStatus> {
   const existing = await loadRow("posthog");
   const projectId = input.project_id === undefined ? ((existing?.config.project_id as string | null | undefined) ?? null) : input.project_id;
+  const projectKey = input.project_key ?? (existing?.config.project_key as string | undefined);
+  if (!projectKey) throw new ValidationError("Paste the PostHog project API key to connect.");
   return save(
     "posthog",
     actorId,
     {
-      project_key: input.project_key,
+      project_key: projectKey,
       host: input.host,
       project_id: projectId,
       capture_enabled: input.capture_enabled,
@@ -162,6 +164,7 @@ export async function savePosthog(actorId: string, input: SavePosthogInput): Pro
       capture_enabled: input.capture_enabled,
       web_replay_sample_rate: input.web_replay_sample_rate,
       app_replay_enabled: input.app_replay_enabled,
+      project_key_replaced: Boolean(input.project_key),
       personal_key_replaced: Boolean(input.personal_api_key),
     }
   );
