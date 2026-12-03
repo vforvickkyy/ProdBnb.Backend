@@ -4320,7 +4320,8 @@
             "type": "string",
             "enum": [
               "google_maps",
-              "vercel"
+              "vercel",
+              "posthog"
             ]
           },
           "connected": {
@@ -16724,6 +16725,103 @@
         }
       }
     },
+    "/site/integrations/posthog": {
+      "put": {
+        "tags": [
+          "Admin",
+          "Website"
+        ],
+        "summary": "Connect PostHog analytics. The project key is public by design; the optional personal API key goes to Vault",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "project_key"
+                ],
+                "properties": {
+                  "project_key": {
+                    "type": "string",
+                    "pattern": "^phc_[0-9A-Za-z]{20,80}$"
+                  },
+                  "host": {
+                    "type": "string",
+                    "enum": [
+                      "https://us.i.posthog.com",
+                      "https://eu.i.posthog.com"
+                    ],
+                    "default": "https://us.i.posthog.com"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "pattern": "^\\d{1,12}$"
+                  },
+                  "capture_enabled": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "web_replay_sample_rate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 0.1
+                  },
+                  "app_replay_enabled": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "personal_api_key": {
+                    "type": "string",
+                    "pattern": "^phx_[0-9A-Za-z]{20,80}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SiteIntegrationStatus"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/site/integrations/vercel": {
       "put": {
         "tags": [
@@ -16820,7 +16918,8 @@
               "type": "string",
               "enum": [
                 "google_maps",
-                "vercel"
+                "vercel",
+                "posthog"
               ]
             },
             "required": true,
@@ -16892,7 +16991,8 @@
               "type": "string",
               "enum": [
                 "google_maps",
-                "vercel"
+                "vercel",
+                "posthog"
               ]
             },
             "required": true,
