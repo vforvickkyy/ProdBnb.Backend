@@ -12,7 +12,7 @@ export const hostnameSchema = z
   .max(253)
   .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, "Enter a domain like example.com or www.example.com.");
 
-export const siteProviderSchema = z.enum(["google_maps", "vercel"]);
+export const siteProviderSchema = z.enum(["google_maps", "vercel", "posthog"]);
 export type SiteProvider = z.infer<typeof siteProviderSchema>;
 export const siteProviderParamSchema = z.object({ provider: siteProviderSchema });
 export type SiteProviderParam = z.infer<typeof siteProviderParamSchema>;
@@ -47,6 +47,39 @@ export const saveVercelSchema = z
   })
   .strict();
 export type SaveVercelInput = z.infer<typeof saveVercelSchema>;
+
+/**
+ * PostHog product analytics. The project key (phc_...) is public by design -- browsers and app
+ * installs receive it -- so it is configuration, returned by GET /v1/site-config. The personal API
+ * key (phx_...) is a secret (Vault), only used by the backend to prove the setup in "Test".
+ */
+export const POSTHOG_HOSTS = ["https://us.i.posthog.com", "https://eu.i.posthog.com"] as const;
+
+export const savePosthogSchema = z
+  .object({
+    project_key: z
+      .string()
+      .trim()
+      .regex(/^phc_[0-9A-Za-z]{20,80}$/, "That doesn't look like a PostHog project API key (it starts with phc_)."),
+    /** Where events go. US cloud unless the project was made in the EU. */
+    host: z.enum(POSTHOG_HOSTS).default("https://us.i.posthog.com"),
+    /** Numeric project id from PostHog's project settings; needed only for the Test button's API check. */
+    project_id: z.string().trim().regex(/^\d{1,12}$/, "The project ID is a number.").nullable().optional(),
+    /** Off = keys stay stored but the website and apps send nothing. */
+    capture_enabled: z.boolean().default(true),
+    /** Share of website visits that are screen-recorded (0 = none, 1 = all). */
+    web_replay_sample_rate: z.number().min(0).max(1).default(0.1),
+    /** Screen recordings in the iPhone and Android apps. */
+    app_replay_enabled: z.boolean().default(false),
+    /** Omit to keep the stored personal key; send a new one to replace it. */
+    personal_api_key: z
+      .string()
+      .trim()
+      .regex(/^phx_[0-9A-Za-z]{20,80}$/, "That doesn't look like a PostHog personal API key (it starts with phx_).")
+      .optional(),
+  })
+  .strict();
+export type SavePosthogInput = z.infer<typeof savePosthogSchema>;
 
 export const addDomainSchema = z
   .object({

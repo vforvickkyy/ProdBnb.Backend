@@ -110,6 +110,7 @@ describe("Website (Console 3)", () => {
   afterAll(async () => {
     await adminClient.rpc("site_integration_remove", { _provider: "google_maps" });
     await adminClient.rpc("site_integration_remove", { _provider: "vercel" });
+    await adminClient.rpc("site_integration_remove", { _provider: "posthog" });
     await adminClient.from("site_settings").update({ primary_domain: null }).eq("singleton", true);
     await adminClient.from("platform_settings").update({ availability_requires_login: true }).eq("singleton", true);
     resetPlatformSettingsCacheForTesting();
@@ -201,6 +202,122 @@ describe("Website (Console 3)", () => {
       expect(config.body.data.maps).toBeNull();
       const { data } = await adminClient.from("site_integrations").select("id").eq("provider", "google_maps");
       expect(data).toEqual([]);
+    });
+  });
+
+  describe("PostHog analytics", () => {
+    // Made-up keys, assembled at runtime so secret scanners don't mistake them for real ones.
+    const PROJECT_KEY = ["phc", "TestProjectKey".repeat(3)].join("_");
+    const PERSONAL_KEY = ["phx", "TestPersonalKey".repeat(3)].join("_");
+
+    function fakePosthog() {
+      const realFetch = globalThis.fetch;
+      const calls: { url: string; body: unknown; auth: string | undefined }[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+        if (!url.hostname.endsWith("posthog.com")) return realFetch(input, init);
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push({ url: url.href, body, auth: (init?.headers as Record<string, string>)?.Authorization });
+        if (url.pathname === "/flags/") {
+          return new Response(JSON.stringify(body.api_key === PROJECT_KEY ? { flags: {} } : { type: "authentication_error" }), { status: body.api_key === PROJECT_KEY ? 200 : 401 });
+        }
+        if (url.pathname.startsWith("/api/projects/")) {
+          const ok = (init?.headers as Record<string, string>)?.Authorization === `Bearer ${PERSONAL_KEY}`;
+          return new Response(JSON.stringify(ok ? { name: "Heken Staging" } : { detail: "Invalid" }), { status: ok ? 200 : 401 });
+        }
+        return new Response(JSON.stringify({ status: "Ok" }), { status: 200 });
+      });
+      return calls;
+    }
+
+    it("rejects keys of the wrong kind, and only a super admin can save", async () => {
+      await request(app).put("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).send({ project_key: PERSONAL_KEY }).expect(400);
+      await request(app).put("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).send({ project_key: PROJECT_KEY, personal_api_key: PROJECT_KEY }).expect(400);
+      await request(app).put("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).send({ project_key: PROJECT_KEY, host: "https://evil.example.com" }).expect(400);
+      await request(app).put("/v1/admin/site/integrations/posthog").set(auth(support)).send({ project_key: PROJECT_KEY }).expect(403);
+    });
+
+    it("publishes the project key and replay settings to clients, never the personal key", async () => {
+      clearSiteConfigCache();
+      expect((await request(app).get("/v1/site-config").expect(200)).body.data.analytics).toBeNull();
+
+      const saved = await request(app)
+        .put("/v1/admin/site/integrations/posthog")
+        .set(auth(superAdmin))
+        .send({ project_key: PROJECT_KEY, project_id: "12345", web_replay_sample_rate: 0.25, personal_api_key: PERSONAL_KEY });
+      expect(saved.status).toBe(200);
+      expect(saved.body.data).toMatchObject({ provider: "posthog", connected: true, has_secret: true });
+      expect(saved.body.data.config).toEqual({
+        project_key_preview: `${PROJECT_KEY.slice(0, 6)}…${PROJECT_KEY.slice(-4)}`,
+        host: "https://us.i.posthog.com",
+        project_id: "12345",
+        capture_enabled: true,
+        web_replay_sample_rate: 0.25,
+        app_replay_enabled: false,
+      });
+      expect(JSON.stringify(saved.body)).not.toContain(PERSONAL_KEY);
+
+      const config = await request(app).get("/v1/site-config").expect(200);
+      expect(config.body.data.analytics).toEqual({
+        provider: "posthog",
+        project_key: PROJECT_KEY,
+        host: "https://us.i.posthog.com",
+        web_replay_sample_rate: 0.25,
+        app_replay_enabled: false,
+      });
+      expect(JSON.stringify(config.body)).not.toContain(PERSONAL_KEY);
+
+      const list = await request(app).get("/v1/admin/site/integrations").set(auth(support)).expect(200);
+      expect(JSON.stringify(list.body)).not.toContain(PERSONAL_KEY);
+      expect(JSON.stringify(list.body)).not.toContain(PROJECT_KEY);
+
+      const { data: secret } = await adminClient.rpc("site_integration_secret", { _provider: "posthog" });
+      expect(secret).toBe(PERSONAL_KEY);
+    });
+
+    it("tests both keys against PostHog and records the result", async () => {
+      const calls = fakePosthog();
+      const res = await request(app).post("/v1/admin/site/integrations/posthog/test").set(auth(superAdmin)).expect(200);
+      expect(res.body.data).toEqual({ ok: true, detail: "Connected to the PostHog project “Heken Staging”. Both keys work." });
+      expect(calls.map((c) => c.url)).toEqual(["https://us.i.posthog.com/flags/?v=2", "https://us.posthog.com/api/projects/12345/"]);
+      const { data: row } = await adminClient.from("site_integrations").select("last_test_ok").eq("provider", "posthog").single();
+      expect(row!.last_test_ok).toBe(true);
+    });
+
+    it("keeps the personal key when it is left out, and switching capture off hides analytics from clients", async () => {
+      const saved = await request(app)
+        .put("/v1/admin/site/integrations/posthog")
+        .set(auth(superAdmin))
+        .send({ project_key: PROJECT_KEY, capture_enabled: false });
+      expect(saved.body.data).toMatchObject({ has_secret: true, config: { capture_enabled: false, project_id: "12345" } });
+      const config = await request(app).get("/v1/site-config").expect(200);
+      expect(config.body.data.analytics).toBeNull();
+    });
+
+    it("sends server events with the account id and no personal details, only while switched on", async () => {
+      const { sendServerEvent } = await import("../src/modules/analytics/analytics.service");
+      const calls = fakePosthog();
+      expect(await sendServerEvent(booker.id, "payment succeeded", { booking_id: "b1" })).toBe(false);
+      expect(calls).toHaveLength(0);
+
+      await request(app).put("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).send({ project_key: PROJECT_KEY }).expect(200);
+      expect(await sendServerEvent(booker.id, "payment succeeded", { booking_id: "b1", amount_minor_units: 250000 })).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.url).toBe("https://us.i.posthog.com/i/v0/e/");
+      expect(calls[0]!.body).toMatchObject({
+        api_key: PROJECT_KEY,
+        event: "payment succeeded",
+        distinct_id: booker.id,
+        properties: { booking_id: "b1", amount_minor_units: 250000, source: "server" },
+      });
+      expect(JSON.stringify(calls[0]!.body)).not.toContain(booker.email);
+    });
+
+    it("disconnecting removes analytics from clients and the personal key from Vault", async () => {
+      await request(app).delete("/v1/admin/site/integrations/posthog").set(auth(superAdmin)).expect(200);
+      expect((await request(app).get("/v1/site-config").expect(200)).body.data.analytics).toBeNull();
+      const { data: secret } = await adminClient.rpc("site_integration_secret", { _provider: "posthog" });
+      expect(secret).toBeNull();
     });
   });
 

@@ -8,6 +8,7 @@ import {
   listSiteIntegrations,
   removeSiteIntegration,
   saveGoogleMaps,
+  savePosthog,
   saveVercel,
   testSiteIntegration,
 } from "./integrations.service";
@@ -20,6 +21,8 @@ import {
   primaryDomainSchema,
   SaveGoogleMapsInput,
   saveGoogleMapsSchema,
+  SavePosthogInput,
+  savePosthogSchema,
   SaveVercelInput,
   saveVercelSchema,
   SiteProviderParam,
@@ -44,6 +47,9 @@ adminSiteRouter.put(
 );
 adminSiteRouter.put("/site/integrations/vercel", can("site.manage"), validate({ body: saveVercelSchema }), async (req: Request, res: Response) => {
   ok(res, await saveVercel(req.user!.id, req.valid!.body as SaveVercelInput));
+});
+adminSiteRouter.put("/site/integrations/posthog", can("site.manage"), validate({ body: savePosthogSchema }), async (req: Request, res: Response) => {
+  ok(res, await savePosthog(req.user!.id, req.valid!.body as SavePosthogInput));
 });
 adminSiteRouter.post(
   "/site/integrations/:provider/test",

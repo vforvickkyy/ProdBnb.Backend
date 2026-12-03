@@ -5,6 +5,7 @@ import { env } from "../../config/env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 import { getPlatformSettings } from "../platform/settings.service";
+import { trackServerEvent } from "../analytics/analytics.service";
 import { getBooking } from "../bookings/bookings.service";
 import {
   notifyBookingRequestReceived,
@@ -288,6 +289,12 @@ async function applyPaymentStatusUpdate(
       } else {
         await notifyPaymentFailed(bookerId, payment.booking_id, payment.id);
       }
+      trackServerEvent(bookerId, resolved === "success" ? "payment succeeded" : "payment failed", {
+        booking_id: payment.booking_id,
+        payment_id: payment.id,
+        amount_minor_units: payment.amount_minor_units,
+        currency: payment.currency,
+      });
     }
 
     // Phase 29.14-D: THIS is where a host learns about a booking.
@@ -652,6 +659,7 @@ async function recomputePaymentRefundStatus(paymentId: string): Promise<void> {
       const bookerId = await getBookerId(payment.booking_id);
       if (bookerId) {
         await notifyRefundProcessed(bookerId, payment.booking_id, payment.id);
+        trackServerEvent(bookerId, "refund processed", { booking_id: payment.booking_id, payment_id: payment.id, refund_status: newStatus });
       }
     }
   }

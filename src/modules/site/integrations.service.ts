@@ -3,7 +3,7 @@ import { ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 import { writeAuditLog } from "../admin/audit.service";
 import { getPlatformSettings } from "../platform/settings.service";
-import { SaveGoogleMapsInput, SaveVercelInput, SiteProvider } from "./site.schema";
+import { SaveGoogleMapsInput, SavePosthogInput, SaveVercelInput, SiteProvider } from "./site.schema";
 import { getProject, VercelTarget } from "./vercel";
 
 /**
@@ -17,7 +17,7 @@ import { getProject, VercelTarget } from "./vercel";
  * configuration, protected by the HTTP-referrer restriction set on it in Google Cloud.
  */
 
-const PROVIDERS: readonly SiteProvider[] = ["google_maps", "vercel"];
+const PROVIDERS: readonly SiteProvider[] = ["google_maps", "vercel", "posthog"];
 
 interface IntegrationRow {
   id: string;
@@ -66,6 +66,16 @@ export function maskKey(key: unknown): string | null {
 function publicConfig(row: IntegrationRow): Record<string, unknown> {
   if (row.provider === "google_maps") {
     return { browser_key_preview: maskKey(row.config.browser_key), map_id: row.config.map_id ?? null };
+  }
+  if (row.provider === "posthog") {
+    return {
+      project_key_preview: maskKey(row.config.project_key),
+      host: row.config.host ?? null,
+      project_id: row.config.project_id ?? null,
+      capture_enabled: row.config.capture_enabled !== false,
+      web_replay_sample_rate: typeof row.config.web_replay_sample_rate === "number" ? row.config.web_replay_sample_rate : 0,
+      app_replay_enabled: row.config.app_replay_enabled === true,
+    };
   }
   return { project_id: row.config.project_id ?? null, project_name: row.config.project_name ?? null, team_id: row.config.team_id ?? null };
 }
@@ -132,6 +142,31 @@ export async function saveVercel(actorId: string, input: SaveVercelInput): Promi
   );
 }
 
+export async function savePosthog(actorId: string, input: SavePosthogInput): Promise<SiteIntegrationStatus> {
+  const existing = await loadRow("posthog");
+  const projectId = input.project_id === undefined ? ((existing?.config.project_id as string | null | undefined) ?? null) : input.project_id;
+  return save(
+    "posthog",
+    actorId,
+    {
+      project_key: input.project_key,
+      host: input.host,
+      project_id: projectId,
+      capture_enabled: input.capture_enabled,
+      web_replay_sample_rate: input.web_replay_sample_rate,
+      app_replay_enabled: input.app_replay_enabled,
+    },
+    input.personal_api_key ?? null,
+    {
+      host: input.host,
+      capture_enabled: input.capture_enabled,
+      web_replay_sample_rate: input.web_replay_sample_rate,
+      app_replay_enabled: input.app_replay_enabled,
+      personal_key_replaced: Boolean(input.personal_api_key),
+    }
+  );
+}
+
 export async function removeSiteIntegration(actorId: string, provider: SiteProvider): Promise<boolean> {
   const row = await loadRow(provider);
   const { data, error } = await adminClient.rpc("site_integration_remove", { _provider: provider });
@@ -163,6 +198,8 @@ export async function testSiteIntegration(provider: SiteProvider): Promise<{ ok:
     } catch (e) {
       result = { ok: false, detail: e instanceof Error ? e.message : "Vercel did not answer." };
     }
+  } else if (provider === "posthog") {
+    result = await testPosthog(row);
   } else {
     const serverKey = row.secret_id ? await loadSecret("google_maps") : null;
     if (!serverKey) {
@@ -188,6 +225,52 @@ async function testGeocoding(key: string): Promise<{ ok: boolean; detail: string
     return { ok: false, detail: `Google answered ${body.status ?? res.status}${body.error_message ? `: ${body.error_message}` : ""}` };
   } catch {
     return { ok: false, detail: "Could not reach Google Maps from the backend." };
+  }
+}
+
+/** "https://us.i.posthog.com" (where events go) -> "https://us.posthog.com" (PostHog's own API). */
+function posthogApiHost(ingestHost: string): string {
+  return ingestHost.replace("://us.i.", "://us.").replace("://eu.i.", "://eu.");
+}
+
+/**
+ * Proves the project key is real by asking PostHog for its flags (no event is recorded), then --
+ * when a personal key and project id are stored -- that the personal key can read that project.
+ */
+async function testPosthog(row: IntegrationRow): Promise<{ ok: boolean; detail: string }> {
+  const host = String(row.config.host ?? "https://us.i.posthog.com");
+  try {
+    const res = await fetch(`${host}/flags/?v=2`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key: row.config.project_key, distinct_id: "heken-admin-connection-test" }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, detail: "PostHog does not know this project key. Copy it again from PostHog → Project settings, and check the region (US or EU)." };
+    }
+    if (!res.ok) return { ok: false, detail: `PostHog answered ${res.status}. Try again in a minute.` };
+  } catch {
+    return { ok: false, detail: "Could not reach PostHog from the backend." };
+  }
+
+  const personalKey = row.secret_id ? await loadSecret("posthog") : null;
+  const projectId = typeof row.config.project_id === "string" ? row.config.project_id : null;
+  if (!personalKey || !projectId) {
+    return { ok: true, detail: "Project key works. Events from the website and apps will arrive in PostHog." };
+  }
+  try {
+    const res = await fetch(`${posthogApiHost(host)}/api/projects/${projectId}/`, {
+      headers: { Authorization: `Bearer ${personalKey}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) {
+      return { ok: false, detail: `Project key works, but the personal API key was refused for project ${projectId} (PostHog answered ${res.status}). Check the key's scopes and the project ID.` };
+    }
+    const project = (await res.json()) as { name?: string };
+    return { ok: true, detail: `Connected to the PostHog project “${project.name ?? projectId}”. Both keys work.` };
+  } catch {
+    return { ok: false, detail: "Project key works, but PostHog's API could not be reached to check the personal key." };
   }
 }
 
@@ -271,6 +354,17 @@ export interface PublicSiteConfig {
   features: { availability_requires_login: boolean };
   /** Which checkout the website loads. No keys: the order's session id is all a browser needs. */
   payments: { provider: "cashfree"; mode: "sandbox" | "production" };
+  /**
+   * PostHog product analytics, or null while it isn't connected or is switched off. The project key
+   * is public by design (it only lets a client *send* events), like the Maps browser key.
+   */
+  analytics: {
+    provider: "posthog";
+    project_key: string;
+    host: string;
+    web_replay_sample_rate: number;
+    app_replay_enabled: boolean;
+  } | null;
 }
 
 const PUBLIC_TTL_MS = 60_000;
@@ -299,13 +393,24 @@ export async function getMapsServerKey(): Promise<string | null> {
   return key;
 }
 
+function publicAnalytics(row: IntegrationRow | null): PublicSiteConfig["analytics"] {
+  if (!row?.enabled || row.config.capture_enabled === false || typeof row.config.project_key !== "string") return null;
+  return {
+    provider: "posthog",
+    project_key: row.config.project_key,
+    host: typeof row.config.host === "string" ? row.config.host : "https://us.i.posthog.com",
+    web_replay_sample_rate: typeof row.config.web_replay_sample_rate === "number" ? row.config.web_replay_sample_rate : 0,
+    app_replay_enabled: row.config.app_replay_enabled === true,
+  };
+}
+
 /**
  * What the public website needs to know at runtime -- served by GET /v1/site-config. Contains no
  * secret: the Maps browser key is public by design (see the top of this file).
  */
 export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
   if (publicCache && Date.now() - publicCache.at < PUBLIC_TTL_MS) return publicCache.value;
-  const [settings, maps, platform] = await Promise.all([getSiteSettings(), loadRow("google_maps"), getPlatformSettings()]);
+  const [settings, maps, platform, posthog] = await Promise.all([getSiteSettings(), loadRow("google_maps"), getPlatformSettings(), loadRow("posthog")]);
   const browserKey = maps?.enabled && typeof maps.config.browser_key === "string" ? maps.config.browser_key : null;
   const value: PublicSiteConfig = {
     site: {
@@ -316,6 +421,7 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
     maps: browserKey ? { provider: "google", browser_key: browserKey, map_id: (maps!.config.map_id as string | null) ?? null } : null,
     features: { availability_requires_login: platform.availability_requires_login },
     payments: { provider: "cashfree", mode: env.CASHFREE_ENV === "test" ? "sandbox" : "production" },
+    analytics: publicAnalytics(posthog),
   };
   publicCache = { value, at: Date.now() };
   return value;

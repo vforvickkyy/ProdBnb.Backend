@@ -1,4 +1,5 @@
 import { SupabaseClient } from "@supabase/supabase-js";
+import { trackServerEvent } from "../analytics/analytics.service";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { publicUrlFor } from "../../lib/r2";
 import { adminClient } from "../../lib/supabase";
@@ -769,6 +770,7 @@ export async function createBooking(
   // confirmation the system has. Nothing about the booking's *status* changed: it is still
   // `requested`/`confirmed` here, it still reserves the slot through the exclusion constraint, and
   // `initiatePayment` still accepts it. Only host VISIBILITY and the host NOTIFICATION moved.
+  trackServerEvent(bookerId, "booking created", { ...analyticsProps(booking), instant: booking.status === "confirmed" });
   if (booking.status === "confirmed") {
     // instant_booking_enabled skipped host approval -- the booker should
     // still be told their booking is confirmed.
@@ -861,6 +863,7 @@ async function createPriceRequest(
   const [row] = await withHiddenLocations([data as unknown as RawBookingRow]);
   const booking = toBookingDetail(row!);
   await notifyQuoteRequested(location.host_id, booking.id);
+  trackServerEvent(bookerId, "quote requested", analyticsProps(booking));
   return booking;
 }
 
@@ -917,6 +920,7 @@ export async function sendQuote(
     throw error;
   }
   await notifyQuoteReady(booking.booker_id, booking.id);
+  trackServerEvent(booking.booker_id, "quote sent", analyticsProps(booking));
   return booking;
 }
 
@@ -1219,6 +1223,7 @@ export async function confirmBooking(
   }
   const booking = await transitionBooking(bookingId, row.status, { status: "confirmed" });
   await notifyBookingConfirmed(booking.booker_id, booking.id);
+  trackServerEvent(booking.booker_id, "booking confirmed", { ...analyticsProps(booking), by: isAdmin ? "admin" : "host" });
   return booking;
 }
 
@@ -1251,6 +1256,7 @@ export async function rejectBooking(
     cancellation_reason: input.reason ?? null,
   });
   await notifyBookingDeclined(booking.booker_id, booking.id);
+  trackServerEvent(booking.booker_id, "booking declined", analyticsProps(booking));
   // Booker account: money was taken for a booking that won't happen -- queue it for the team.
   await openRefundRequestAfterCancellation({
     bookingId: booking.id,
@@ -1299,6 +1305,8 @@ export async function cancelBooking(
     cancellation_reason: input.reason ?? null,
   });
 
+  trackServerEvent(booking.booker_id, "booking cancelled", { ...analyticsProps(booking), by: isBooker ? "booker" : isHost ? "host" : "admin" });
+
   // Notify whichever party did NOT do the cancelling -- the booker cancelling
   // notifies the host, the host (or an admin) cancelling notifies the booker.
   if (isBooker) {
@@ -1321,4 +1329,15 @@ export async function cancelBooking(
   });
 
   return booking;
+}
+
+/** What a booking adds to an analytics event: ids, kind and money only -- nothing personal. */
+function analyticsProps(booking: BookingDetail): Record<string, string | number> {
+  return {
+    booking_id: booking.id,
+    location_id: booking.location.id,
+    booking_type: booking.booking_type,
+    total_amount_minor_units: booking.pricing.total_amount_minor_units,
+    currency: booking.pricing.currency,
+  };
 }
