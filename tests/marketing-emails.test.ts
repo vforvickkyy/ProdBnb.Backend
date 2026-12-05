@@ -7,6 +7,8 @@ import { renderLayout } from "../src/modules/email/layout";
 import { buildMarketingEmail, loadMarketingAssets } from "../src/modules/email/marketing";
 import { setResendWebhookSecretForTesting } from "../src/modules/email/resendWebhook";
 import { clearChannelCache } from "../src/modules/outreach/channels.service";
+import { clearSiteConfigCache } from "../src/modules/site/integrations.service";
+import { resetCodeLengthMemoForTesting } from "../src/modules/site/signin.service";
 import { setResendFetchForTesting } from "../src/modules/outreach/email";
 import type { OutgoingEmail } from "../src/modules/outreach/email";
 import { processCampaign } from "../src/modules/outreach/campaigns.service";
@@ -228,6 +230,7 @@ describe("marketing emails", () => {
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.to).toBe("newbie@example.com");
+    expect(sent[0]!.stream).toBe("account");
     expect(sent[0]!.html).toContain("Hi Neha,");
     expect(sent[0]!.html).toContain("482913");
     expect(sent[0]!.html).toContain("/auth/v1/verify?token=hash_abc&amp;type=signup");
@@ -246,6 +249,49 @@ describe("marketing emails", () => {
     });
     const again = JSON.stringify({ user: { email: "newbie2@example.com" }, email_data: { email_action_type: "magiclink", token: "1", token_hash: "x" } });
     expect((await request(app).post("/v1/auth/email-hook").set(signed(again, "webhook")).send(again)).status).toBe(500);
+  });
+
+  it("sign-in codes come from the noreply address, and the code length the website shows follows the codes Supabase sends", async () => {
+    // Real sender (Resend) for this one: the "account" stream picks the sign-in address.
+    setAuthHookForTesting(SECRET);
+    resetCodeLengthMemoForTesting();
+    const send = async (token: string) => {
+      const body = JSON.stringify({ user: { email: `code-${token.length}@example.com` }, email_data: { email_action_type: "magiclink", token, token_hash: "h" } });
+      const res = await request(app).post("/v1/auth/email-hook").set(signed(body, "webhook")).send(body);
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    };
+    const before = resendCalls.length;
+    await send("12345678");
+    expect(resendCalls[before]!.body.from).toBe('"heken" <noreply@notify.example.com>');
+    clearSiteConfigCache();
+    expect((await request(app).get("/v1/site-config")).body.data.auth.email_code_length).toBe(8);
+    await send("123456");
+    clearSiteConfigCache();
+    const config = (await request(app).get("/v1/site-config")).body.data;
+    expect(config.auth).toEqual({
+      methods: { email_password: true, email_code: true, phone: true, google: false, apple: false },
+      email_code_length: 6,
+    });
+    setAuthHookForTesting(undefined);
+  });
+
+  it("sign-in buttons are admin switches; email sign-in can't be switched off entirely", async () => {
+    await request(app).patch("/v1/admin/site/sign-in-methods").set(auth(admin)).send({ google: true, apple: true }).expect(200);
+    clearSiteConfigCache();
+    expect((await request(app).get("/v1/site-config")).body.data.auth.methods).toMatchObject({ google: true, apple: true });
+    const refused = await request(app).patch("/v1/admin/site/sign-in-methods").set(auth(admin)).send({ email_password: false, email_code: false });
+    expect(refused.status).toBe(400);
+    const { data: audit } = await adminClient
+      .from("admin_audit_log")
+      .select("metadata")
+      .eq("admin_id", admin.id)
+      .eq("action", "ADMIN_UPDATED_SETTINGS")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .single();
+    expect(audit!.metadata).toMatchObject({ changes: { sign_in_methods: { google: { from: false, to: true } } } });
+    expect((await request(app).patch("/v1/admin/site/sign-in-methods").set(auth(fan)).send({ google: false })).status).toBe(403);
+    await request(app).patch("/v1/admin/site/sign-in-methods").set(auth(admin)).send({ google: false, apple: false }).expect(200);
   });
 
   it("sends one welcome email when someone finishes onboarding", async () => {

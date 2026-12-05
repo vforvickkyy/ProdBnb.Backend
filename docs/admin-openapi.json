@@ -13246,6 +13246,11 @@
                         "minimum": 1,
                         "maximum": 1000,
                         "default": 60
+                      },
+                      "auth_from_email": {
+                        "type": "string",
+                        "nullable": true,
+                        "format": "email"
                       }
                     },
                     "required": [
@@ -16815,6 +16820,195 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      }
+    },
+    "/site/sign-in-methods": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Website"
+        ],
+        "summary": "Sign-in methods shown by the website and apps, and the email code length",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "object",
+                          "properties": {
+                            "email_password": {
+                              "type": "boolean"
+                            },
+                            "email_code": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "google": {
+                              "type": "boolean"
+                            },
+                            "apple": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "email_password",
+                            "email_code",
+                            "phone",
+                            "google",
+                            "apple"
+                          ]
+                        },
+                        "email_code_length": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "methods",
+                        "email_code_length"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin",
+          "Website"
+        ],
+        "summary": "Switch sign-in methods on or off (email + password or email code must stay on)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email_password": {
+                    "type": "boolean"
+                  },
+                  "email_code": {
+                    "type": "boolean"
+                  },
+                  "phone": {
+                    "type": "boolean"
+                  },
+                  "google": {
+                    "type": "boolean"
+                  },
+                  "apple": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "object",
+                          "properties": {
+                            "email_password": {
+                              "type": "boolean"
+                            },
+                            "email_code": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "google": {
+                              "type": "boolean"
+                            },
+                            "apple": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "email_password",
+                            "email_code",
+                            "phone",
+                            "google",
+                            "apple"
+                          ]
+                        },
+                        "email_code_length": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "methods",
+                        "email_code_length"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
           }
         }
       }

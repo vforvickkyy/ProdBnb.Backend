@@ -29,7 +29,10 @@ import {
   siteProviderParamSchema,
   UpdateDomainInput,
   updateDomainSchema,
+  UpdateSignInMethodsInput,
+  updateSignInMethodsSchema,
 } from "./site.schema";
+import { getSignInSettings, updateSignInMethods } from "./signin.service";
 
 /** Website (Console 3) -- admin routes. Mounted inside adminRouter (already admin-gated). */
 export const adminSiteRouter = Router();
@@ -65,6 +68,19 @@ adminSiteRouter.delete(
   validate({ params: siteProviderParamSchema }),
   async (req: Request, res: Response) => {
     ok(res, { removed: await removeSiteIntegration(req.user!.id, (req.valid!.params as SiteProviderParam).provider) });
+  }
+);
+
+adminSiteRouter.get("/site/sign-in-methods", can("site.view"), async (_req: Request, res: Response) => {
+  ok(res, await getSignInSettings());
+});
+adminSiteRouter.patch(
+  "/site/sign-in-methods",
+  can("site.manage"),
+  validate({ body: updateSignInMethodsSchema }),
+  async (req: Request, res: Response) => {
+    const { reason, ...changes } = req.valid!.body as UpdateSignInMethodsInput;
+    ok(res, await updateSignInMethods(req.user!.id, changes, reason));
   }
 );
 

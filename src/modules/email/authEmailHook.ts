@@ -5,6 +5,7 @@ import { sendEmail } from "../outreach/email";
 import { Block, renderLayout } from "./layout";
 import { verifySvixSignature } from "./resendWebhook";
 import type { EmailTemplate } from "./templates";
+import { noteEmailCodeLength } from "../site/signin.service";
 
 /**
  * Supabase "Send Email" hook (Supabase -> Authentication -> Hooks): sign-up confirmation, password
@@ -205,6 +206,7 @@ export async function postAuthEmailHook(req: Request, res: Response): Promise<vo
     return;
   }
   const emails = authEmailsFor(payload);
+  await noteEmailCodeLength(payload.email_data?.token).catch(() => undefined);
   if (emails.length === 0) {
     res.status(400).json({ error: { http_code: 400, message: `Unknown email type: ${payload.email_data?.email_action_type ?? "none"}` } });
     return;
@@ -217,7 +219,7 @@ export async function postAuthEmailHook(req: Request, res: Response): Promise<vo
     let messageId: string | null = null;
     let error: string | null = null;
     try {
-      messageId = await send({ to: e.to, subject: rendered.subject, html: rendered.html, text: rendered.text, tags: { kind: e.template } });
+      messageId = await send({ to: e.to, subject: rendered.subject, html: rendered.html, text: rendered.text, tags: { kind: e.template }, stream: "account" });
     } catch (err) {
       status = "failed";
       error = (err instanceof Error ? err.message : String(err)).slice(0, 500);

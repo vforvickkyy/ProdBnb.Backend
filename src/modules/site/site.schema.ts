@@ -83,6 +83,19 @@ export const savePosthogSchema = z
   .strict();
 export type SavePosthogInput = z.infer<typeof savePosthogSchema>;
 
+/** Sign-in buttons (admin: Settings -> Sign-in methods). Send only the switches that change. */
+export const updateSignInMethodsSchema = z
+  .object({
+    email_password: z.boolean().optional(),
+    email_code: z.boolean().optional(),
+    phone: z.boolean().optional(),
+    google: z.boolean().optional(),
+    apple: z.boolean().optional(),
+    reason: z.string().trim().max(500).nullable().optional(),
+  })
+  .strict();
+export type UpdateSignInMethodsInput = z.infer<typeof updateSignInMethodsSchema>;
+
 export const addDomainSchema = z
   .object({
     name: hostnameSchema,

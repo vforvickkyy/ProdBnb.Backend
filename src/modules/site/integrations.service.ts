@@ -5,6 +5,7 @@ import { writeAuditLog } from "../admin/audit.service";
 import { getPlatformSettings } from "../platform/settings.service";
 import { SaveGoogleMapsInput, SavePosthogInput, SaveVercelInput, SiteProvider } from "./site.schema";
 import { getProject, VercelTarget } from "./vercel";
+import { getSignInSettings, SignInMethods } from "./signin.service";
 
 /**
  * Website integrations (Console 3): Google Maps for the public site's maps and place search, and
@@ -355,6 +356,8 @@ export interface PublicSiteConfig {
   site: { primary_domain: string | null; url: string | null; support_email: string | null };
   maps: { provider: "google"; browser_key: string; map_id: string | null } | null;
   features: { availability_requires_login: boolean };
+  /** Which sign-in buttons to show, and how many digits an email code has. */
+  auth: { methods: SignInMethods; email_code_length: number };
   /** Which checkout the website loads. No keys: the order's session id is all a browser needs. */
   payments: { provider: "cashfree"; mode: "sandbox" | "production" };
   /**
@@ -413,7 +416,13 @@ function publicAnalytics(row: IntegrationRow | null): PublicSiteConfig["analytic
  */
 export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
   if (publicCache && Date.now() - publicCache.at < PUBLIC_TTL_MS) return publicCache.value;
-  const [settings, maps, platform, posthog] = await Promise.all([getSiteSettings(), loadRow("google_maps"), getPlatformSettings(), loadRow("posthog")]);
+  const [settings, maps, platform, posthog, signIn] = await Promise.all([
+    getSiteSettings(),
+    loadRow("google_maps"),
+    getPlatformSettings(),
+    loadRow("posthog"),
+    getSignInSettings(),
+  ]);
   const browserKey = maps?.enabled && typeof maps.config.browser_key === "string" ? maps.config.browser_key : null;
   const value: PublicSiteConfig = {
     site: {
@@ -423,6 +432,7 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
     },
     maps: browserKey ? { provider: "google", browser_key: browserKey, map_id: (maps!.config.map_id as string | null) ?? null } : null,
     features: { availability_requires_login: platform.availability_requires_login },
+    auth: signIn,
     payments: { provider: "cashfree", mode: env.CASHFREE_ENV === "test" ? "sandbox" : "production" },
     analytics: publicAnalytics(posthog),
   };

@@ -24,8 +24,9 @@ export interface OutgoingEmail {
   /** Files to attach (e.g. an invoice PDF). */
   attachments?: { filename: string; content: Buffer; contentType: string }[];
   /** "marketing" sends from the news address when one is set (Messaging -> Email), so news
-   * and offers never share a sender -- and a reputation -- with booking emails. */
-  stream?: "transactional" | "marketing";
+   * and offers never share a sender -- and a reputation -- with booking emails. "account" (sign-in
+   * codes and links) sends from the sign-in address: noreply@ the sending domain unless set. */
+  stream?: "transactional" | "marketing" | "account";
   /** Labels the provider echoes back in delivery/open/click events (Resend only). */
   tags?: Record<string, string>;
 }
@@ -39,7 +40,26 @@ export function setEmailTransportForTesting(t: Transporter | null): void {
   transport = null;
 }
 
-async function getTransport(): Promise<{ transporter: Transporter; from: string; marketingFrom: string; replyTo: string | null; resendKey: string | null }> {
+/** "noreply@notify.example.com" for "bookings@notify.example.com". */
+export function defaultAuthSender(fromEmail: string): string {
+  const domain = fromEmail.split("@")[1];
+  return domain ? `noreply@${domain}` : fromEmail;
+}
+
+interface Senders {
+  transporter: Transporter;
+  from: string;
+  marketingFrom: string;
+  authFrom: string;
+  replyTo: string | null;
+  resendKey: string | null;
+}
+
+function senderFor(s: Senders, stream: OutgoingEmail["stream"]): string {
+  return stream === "marketing" ? s.marketingFrom : stream === "account" ? s.authFrom : s.from;
+}
+
+async function getTransport(): Promise<Senders> {
   const creds = await smtpCredentials();
   if (!creds) {
     throw new ValidationError("Email is not connected. Connect an SMTP server under Messaging -> Email first.");
@@ -48,8 +68,9 @@ async function getTransport(): Promise<{ transporter: Transporter; from: string;
   const name = config.from_name.replace(/"/g, "'");
   const from = `"${name}" <${config.from_email}>`;
   const marketingFrom = config.marketing_from_email ? `"${name}" <${config.marketing_from_email}>` : from;
+  const authFrom = `"${name}" <${config.auth_from_email || defaultAuthSender(config.from_email)}>`;
   if (testTransport) {
-    return { transporter: testTransport, from, marketingFrom, replyTo: config.reply_to, resendKey: null };
+    return { transporter: testTransport, from, marketingFrom, authFrom, replyTo: config.reply_to, resendKey: null };
   }
   if (!transport || transport.version !== version) {
     transport = {
@@ -68,7 +89,7 @@ async function getTransport(): Promise<{ transporter: Transporter; from: string;
   // Resend's SMTP password is a Resend API key: send through its API instead, which returns the
   // email's id (and carries tags), so delivery, opens and clicks can be matched back to it.
   const resendKey = config.host.trim().toLowerCase() === "smtp.resend.com" && password ? password : null;
-  return { transporter: transport.transporter, from, marketingFrom, replyTo: config.reply_to, resendKey };
+  return { transporter: transport.transporter, from, marketingFrom, authFrom, replyTo: config.reply_to, resendKey };
 }
 
 let resendFetch: typeof fetch = (...args) => fetch(...args);
@@ -105,12 +126,13 @@ async function sendViaResend(key: string, from: string, replyTo: string, message
 }
 
 export async function sendEmail(message: OutgoingEmail): Promise<string | null> {
-  const { transporter, from, marketingFrom, replyTo, resendKey } = await getTransport();
+  const senders = await getTransport();
+  const { transporter, replyTo, resendKey } = senders;
   if (resendKey) {
-    return sendViaResend(resendKey, message.stream === "marketing" ? marketingFrom : from, replyTo ?? env.SUPPORT_EMAIL, message);
+    return sendViaResend(resendKey, senderFor(senders, message.stream), replyTo ?? env.SUPPORT_EMAIL, message);
   }
   const info = await transporter.sendMail({
-    from: message.stream === "marketing" ? marketingFrom : from,
+    from: senderFor(senders, message.stream),
     to: message.to,
     replyTo: replyTo ?? env.SUPPORT_EMAIL,
     subject: message.subject,
