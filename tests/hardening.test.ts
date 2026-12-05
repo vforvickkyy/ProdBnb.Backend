@@ -1,3 +1,4 @@
+import { forgetProfileStatus } from "../src/lib/authCache";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
@@ -341,6 +342,9 @@ describe("Phase 12 hardening: optionalAuth respects account suspension", () => {
 
     const { error } = await adminClient.from("profiles").update({ status: "suspended" }).eq("id", user.id);
     if (error) throw error;
+    // The status is remembered briefly per instance (lib/authCache); the admin's suspend action
+    // clears it, and this test changes the row directly, so it clears it the same way.
+    forgetProfileStatus(user.id);
 
     try {
       // Same token, same draft -- optionalAuth now downgrades a suspended
@@ -350,6 +354,7 @@ describe("Phase 12 hardening: optionalAuth respects account suspension", () => {
       expect(after.status).toBe(404);
     } finally {
       await adminClient.from("profiles").update({ status: "active" }).eq("id", user.id);
+      forgetProfileStatus(user.id);
     }
   });
 });

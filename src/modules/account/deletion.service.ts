@@ -1,4 +1,5 @@
 import { ConflictError, NotFoundError, ValidationError } from "../../errors/AppError";
+import { forgetProfileStatus } from "../../lib/authCache";
 import { adminClient } from "../../lib/supabase";
 import { writeAuditLog } from "../admin/audit.service";
 import { AdminDeletionRequestsQuery } from "./account.schema";
@@ -187,6 +188,7 @@ async function anonymise(userId: string): Promise<{ archived_location_ids: strin
     })
     .eq("id", userId);
   if (profileError) throw profileError;
+  forgetProfileStatus(userId);
 
   for (const table of ["user_billing_profiles", "user_devices"]) {
     const { error } = await adminClient.from(table).delete().eq("user_id", userId);

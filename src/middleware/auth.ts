@@ -1,17 +1,18 @@
 import { NextFunction, Request, Response } from "express";
 import { ForbiddenError, UnauthenticatedError } from "../errors/AppError";
 import { noteClientActivity } from "../lib/clientActivity";
-import { anonClient, createUserScopedClient } from "../lib/supabase";
+import { profileStatus, verifyAccessToken } from "../lib/authCache";
+import { createUserScopedClient } from "../lib/supabase";
 
 const BEARER_PREFIX = "Bearer ";
 
 /**
  * Identifies the caller from a Supabase access token.
  *
- * Validates the token against Supabase Auth itself (auth.getUser) rather than
- * verifying the JWT signature locally — a network round trip, but it stays
- * correct automatically across key rotation and token revocation without the
- * backend having to manage signing keys. Attaches `req.user` and a
+ * Checks the token with Supabase's own `getClaims` (signature verified locally
+ * with the project's published keys, or by Supabase Auth for shared-secret
+ * keys), remembered briefly so a page's burst of API calls doesn't each pay
+ * for it (see lib/authCache). Attaches `req.user` and a
  * request-scoped `req.supabase` client (so downstream queries run under the
  * caller's own RLS context) for every authenticated request.
  *
@@ -33,27 +34,19 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
     throw new UnauthenticatedError();
   }
 
-  const { data, error } = await anonClient.auth.getUser(accessToken);
-
-  if (error || !data.user) {
+  const user = await verifyAccessToken(accessToken);
+  if (!user) {
     throw new UnauthenticatedError("Your session is invalid or has expired.");
   }
 
-  req.user = { id: data.user.id, email: data.user.email ?? null };
+  req.user = user;
   req.supabase = createUserScopedClient(accessToken);
 
-  const { data: profile, error: profileError } = await req.supabase
-    .from("profiles")
-    .select("status")
-    .eq("id", data.user.id)
-    .maybeSingle();
-  if (profileError) {
-    throw profileError;
-  }
-  if (profile && profile.status !== "active") {
+  const status = await profileStatus(user.id, req.supabase);
+  if (status && status !== "active") {
     throw new ForbiddenError("Your account has been suspended.");
   }
 
-  noteClientActivity(req, data.user.id);
+  noteClientActivity(req, user.id);
   next();
 }

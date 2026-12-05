@@ -1,5 +1,6 @@
 import { NextFunction, Request, Response } from "express";
 import { noteClientActivity } from "../lib/clientActivity";
+import { profileStatus, verifyAccessToken } from "../lib/authCache";
 import { anonClient, createUserScopedClient } from "../lib/supabase";
 
 const BEARER_PREFIX = "Bearer ";
@@ -25,32 +26,24 @@ export async function optionalAuth(req: Request, _res: Response, next: NextFunct
     return;
   }
 
-  const { data, error } = await anonClient.auth.getUser(accessToken);
-
-  if (error || !data.user) {
+  const user = await verifyAccessToken(accessToken);
+  if (!user) {
     req.supabase = anonClient;
     next();
     return;
   }
 
   const scopedClient = createUserScopedClient(accessToken);
-  const { data: profile, error: profileError } = await scopedClient
-    .from("profiles")
-    .select("status")
-    .eq("id", data.user.id)
-    .maybeSingle();
-  if (profileError) {
-    throw profileError;
-  }
-  if (profile && profile.status !== "active") {
+  const status = await profileStatus(user.id, scopedClient);
+  if (status && status !== "active") {
     req.supabase = anonClient;
     next();
     return;
   }
 
-  req.user = { id: data.user.id, email: data.user.email ?? null };
+  req.user = user;
   req.supabase = scopedClient;
-  noteClientActivity(req, data.user.id);
+  noteClientActivity(req, user.id);
 
   next();
 }

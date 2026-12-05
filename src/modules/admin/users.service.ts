@@ -1,5 +1,6 @@
 import { SupabaseClient } from "@supabase/supabase-js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
+import { forgetProfileStatus } from "../../lib/authCache";
 import { adminClient } from "../../lib/supabase";
 import { AdminProfileRow } from "../users/users.service";
 import { writeAuditLog } from "./audit.service";
@@ -181,6 +182,7 @@ export async function suspendUser(
   if (statusError) {
     throw statusError;
   }
+  forgetProfileStatus(userId);
 
   const { data: locations, error: locationsError } = await adminClient
     .from("locations")
@@ -224,6 +226,7 @@ export async function restoreUser(supabase: SupabaseClient, adminId: string, use
   if (statusError) {
     throw statusError;
   }
+  forgetProfileStatus(userId);
 
   const { data: locations, error: locationsError } = await adminClient
     .from("locations")
