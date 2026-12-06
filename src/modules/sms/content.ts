@@ -27,6 +27,9 @@ export const SMS_FOR_EMAIL: Record<string, string> = {
   host_booking_confirmed: "host_booking_confirmed",
   host_booking_cancelled: "host_booking_cancelled",
   host_booking_reminder: "host_booking_reminder",
+  host_request_reminder: "host_request_reminder",
+  booking_details: "booking_details",
+  host_booking_details: "host_booking_details",
   payout_sent: "payout_sent",
   listing_approved: "listing_approved",
   listing_rejected: "listing_rejected",
@@ -74,6 +77,16 @@ export async function smsVarsFor(template: string, data: Data): Promise<SmsVars 
       }
       return vars;
     }
+    case "booking_details": {
+      const b = await loadBooking(str(data.bookingId));
+      return b ? bookingVars(b, false) : null;
+    }
+    case "host_request_reminder": {
+      const b = await loadBooking(str(data.bookingId));
+      if (!b || b.status !== "requested") return null;
+      return bookingVars(b, true);
+    }
+    case "host_booking_details":
     case "host_booking_request":
     case "host_quote_request":
     case "host_booking_cancelled":

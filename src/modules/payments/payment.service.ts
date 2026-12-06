@@ -1,3 +1,4 @@
+import { scheduleHostReminders } from "../bookingOps/comms.service";
 import { createHash, randomUUID } from "crypto";
 import { getInvoiceSettings, issueCreditNotesForPayment, issueInvoiceForPayment, issueReceiptForPayment, sendCreditNote } from "../invoices/invoices.service";
 import { SupabaseClient } from "@supabase/supabase-js";
@@ -315,6 +316,8 @@ async function applyPaymentStatusUpdate(
       const hostId = await getHostIdForBooking(payment.booking_id);
       if (hostId) {
         await notifyBookingRequestReceived(hostId, payment.booking_id);
+        // Nudges at 2 h and 12 h if the host still hasn't answered (only while it's a request).
+        await scheduleHostReminders(payment.booking_id);
       }
       // The booker's papers. A numbered receipt for the money, always; the tax invoice only once the
       // booking is also confirmed (an instant booking is; a request waits for the host). Never

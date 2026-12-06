@@ -53,6 +53,25 @@ export interface QueueEmailInput {
   /** One email per key, ever. Usually `<event key>:<template>`. */
   key: string;
   data: Record<string, unknown>;
+  /** Someone on the team who sent it by hand; absent for automatic emails. */
+  triggeredBy?: string | null;
+  /** Leave out the matching text message (the team picked email only). */
+  noSms?: boolean;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Labels for the messages-sent timeline: which booking a message is about and whether it went to
+ * the booker or the host. Read from the event's own data; never fails the send.
+ */
+export async function messageLabels(userId: string, data: Record<string, unknown>): Promise<{ booking_id: string | null; audience: "booker" | "host" | "other" | null }> {
+  const bookingId = typeof data.bookingId === "string" && UUID_RE.test(data.bookingId) ? data.bookingId : null;
+  if (!bookingId) return { booking_id: null, audience: null };
+  const { data: b } = await adminClient.from("bookings").select("booker_id, location:locations(host_id)").eq("id", bookingId).maybeSingle();
+  if (!b) return { booking_id: null, audience: null };
+  const row = b as unknown as { booker_id: string; location: { host_id: string } | null };
+  return { booking_id: bookingId, audience: row.booker_id === userId ? "booker" : row.location?.host_id === userId ? "host" : "other" };
 }
 
 /** Queues an email and tries to send it now. Never throws. */
@@ -60,6 +79,7 @@ export async function queueEmail(input: QueueEmailInput): Promise<void> {
   // The matching text message (booking, payment, payout...), on its own: it never blocks the email.
   await queueSmsForEmail(input);
   try {
+    const labels = { ...(await messageLabels(input.userId, input.data)), triggered_by: input.triggeredBy ?? null };
     const to = await emailOf(input.userId);
     if (!to) {
       // Phone-only sign-in: nothing to send, but log it once so the team can see why (and the job
@@ -72,12 +92,13 @@ export async function queueEmail(input: QueueEmailInput): Promise<void> {
         data: input.data,
         status: "skipped",
         last_error: "This account has no email address.",
+        ...labels,
       });
       return;
     }
     const { data, error } = await adminClient
       .from("email_outbox")
-      .insert({ user_id: input.userId, to_email: to, template: input.template, idempotency_key: input.key, data: input.data })
+      .insert({ user_id: input.userId, to_email: to, template: input.template, idempotency_key: input.key, data: input.data, ...labels })
       .select(COLUMNS)
       .single();
     if (error) {

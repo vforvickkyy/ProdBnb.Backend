@@ -79,6 +79,8 @@ interface NotifyParams {
    * would collapse every message in a thread into ONE notification, forever.
    */
   sourceEventId: string;
+  /** Someone on the team who sent it by hand (messages-sent timeline); absent when automatic. */
+  triggeredBy?: string | null;
 }
 
 /**
@@ -102,6 +104,7 @@ async function notify(params: NotifyParams): Promise<void> {
       entity_id: params.entityId,
       data: params.data ?? {},
       source_event_id: params.sourceEventId,
+      triggered_by: params.triggeredBy ?? null,
     })
     .select(NOTIFICATION_COLUMNS)
     .single();
@@ -382,6 +385,22 @@ async function safeNotify(params: NotifyParams): Promise<void> {
 // into the title/body (Phase 8 plan §11 — don't put private data into a
 // push unnecessarily; the client looks up full details via bookingId).
 // ---------------------------------------------------------------------------
+
+/**
+ * A push (and in-app notification) about a booking, without an email: used by the team's "send
+ * again" menu and by the host reminders, which queue their email and text themselves.
+ */
+export function notifyBookingPush(params: {
+  userId: string;
+  bookingId: string;
+  type: NotificationType;
+  title: string;
+  body: string;
+  sourceEventId: string;
+  triggeredBy?: string | null;
+}): Promise<void> {
+  return safeNotify({ ...params, entityType: "booking", entityId: params.bookingId });
+}
 
 export function notifyBookingRequestReceived(hostId: string, bookingId: string): Promise<void> {
   return safeNotify({

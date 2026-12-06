@@ -1,3 +1,4 @@
+import { processHostReminders } from "../bookingOps/comms.service";
 import { processEmailOutbox, queueBookingReminders } from "../email/outbox.service";
 import { processSmsOutbox } from "../sms/outbox.service";
 import { timingSafeEqual } from "crypto";
@@ -343,9 +344,11 @@ export async function postDispatchJobsHandler(req: Request, res: Response): Prom
     // Day-before reminders (queued and sent straight away), then transactional emails that
     // couldn't go the first time (retries), in the time left.
     const reminders = await queueBookingReminders().catch((e) => ({ error: e instanceof Error ? e.message.slice(0, 200) : "failed" }));
+    // Hosts who haven't answered a paid request (2 h and 12 h after it came in).
+    const hostReminders = await processHostReminders(Date.now() + 3_000).catch((e) => ({ error: e instanceof Error ? e.message.slice(0, 200) : "failed" }));
     const emails = await processEmailOutbox(Date.now() + 7_000).catch((e) => ({ error: e instanceof Error ? e.message.slice(0, 200) : "failed" }));
     const sms = await processSmsOutbox(Date.now() + 4_000).catch((e) => ({ error: e instanceof Error ? e.message.slice(0, 200) : "failed" }));
-    const summary = { ...campaigns, reminders, emails, sms };
+    const summary = { ...campaigns, reminders, hostReminders, emails, sms };
     await adminClient
       .from("background_jobs_config")
       .update({ last_run_at: startedAt, last_run_ok: true, last_run_summary: summary })

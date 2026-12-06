@@ -33,6 +33,13 @@ export const EMAIL_TEMPLATES = [
   "listing_restored",
   "payout_sent",
   "host_booking_reminder",
+  // Booking management (December 2026): reminders to answer, and things the team re-sends by hand
+  "host_request_reminder",
+  "booking_details",
+  "host_booking_details",
+  "receipt_document",
+  "invoice_document",
+  "credit_note_document",
   // Account
   "welcome",
   // Sign-in emails (sent straight away by the auth hook; never re-sent: they carry one-time links)
@@ -133,13 +140,112 @@ async function bookingConfirmed(data: Data): Promise<BuiltEmail | null> {
   if (!b || b.status !== "confirmed") return null;
   const contact: [string, string][] = [["Host", b.host.name]];
   if (b.host.phone) contact.push(["Host phone", b.host.phone]);
-  return page(`Confirmed: ${b.location.title}, ${whenLabel(b.start_at, b.end_at, b.location.timezone)}`, `Your shoot is booked. Address and host contact inside.`, [
+  const email = page(`Confirmed: ${b.location.title}, ${whenLabel(b.start_at, b.end_at, b.location.timezone)}`, `Your shoot is booked. Address and host contact inside.`, [
     { kind: "heading", text: "Your booking is confirmed" },
     { kind: "text", text: `Hi ${b.booker.first_name}, you're all set. Here's everything for the day.` },
     { kind: "details", rows: [...bookingRows(b, { exact: true }), ...contact] },
     { kind: "button", label: "View booking", url: bookerBooking(b) },
-    { kind: "text", muted: true, text: "Need to change something? Message your host from the booking page." },
+    { kind: "text", muted: true, text: "Your booking pass is attached: show its QR code at the gate, or just give the host your booking code. Need to change something? Message your host from the booking page." },
   ]);
+  return withPass(email, b, "booker");
+}
+
+/** Attaches the booking pass (booker) or booking sheet (host). The email still goes if the PDF fails. */
+async function withPass(email: BuiltEmail, b: BookingContext, who: "booker" | "host"): Promise<BuiltEmail> {
+  try {
+    const { passPdf } = await import("../bookingOps/pass.service");
+    const out = await passPdf(b.id, { id: who === "booker" ? b.booker_id : b.location.host_id, isAdmin: false });
+    return { ...email, attachments: [...(email.attachments ?? []), { filename: out.filename, content: Buffer.from(out.pdf), contentType: "application/pdf" }] };
+  } catch (error) {
+    console.error(`Booking pass for ${b.id} not attached:`, error);
+    return email;
+  }
+}
+
+const STATUS_LINE: Record<string, string> = {
+  requested: "Waiting for the host to accept",
+  confirmed: "Confirmed",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  rejected: "Declined by the host",
+};
+
+/** Everything about a booking, sent again by the team (or on request). Pass attached for the booker. */
+async function bookingDetails(data: Data): Promise<BuiltEmail | null> {
+  const b = await booking(data);
+  if (!b) return null;
+  const confirmed = b.status === "confirmed" || b.status === "completed";
+  const contact: [string, string][] = confirmed ? [["Host", b.host.name], ...(b.host.phone ? ([["Host phone", b.host.phone]] as [string, string][]) : [])] : [];
+  const email = page(`Your booking ${b.ref}: ${b.location.title}`, `Status: ${STATUS_LINE[b.status] ?? b.status}.`, [
+    { kind: "heading", text: "Your booking details" },
+    { kind: "text", text: `Hi ${b.booker.first_name}, here are the details of your booking.` },
+    { kind: "details", rows: [["Status", STATUS_LINE[b.status] ?? b.status], ...bookingRows(b, { exact: confirmed }), ...contact, ...amountRows(b)] },
+    { kind: "button", label: "View booking", url: bookerBooking(b) },
+  ]);
+  return b.status === "cancelled" || b.status === "rejected" ? email : withPass(email, b, "booker");
+}
+
+async function hostBookingDetails(data: Data): Promise<BuiltEmail | null> {
+  const b = await booking(data);
+  if (!b) return null;
+  const confirmed = b.status === "confirmed" || b.status === "completed";
+  const rows = bookingRows(b, { forHost: true, exact: true });
+  if (confirmed && b.booker.phone) rows.push(["Booker phone", b.booker.phone]);
+  const email = page(`Booking ${b.ref}: ${b.location.title}`, `Status: ${STATUS_LINE[b.status] ?? b.status}.`, [
+    { kind: "heading", text: "Booking details" },
+    { kind: "text", text: `Hi ${b.host.first_name}, here are the details of this booking at your place.` },
+    { kind: "details", rows: [["Status", STATUS_LINE[b.status] ?? b.status], ...rows, ["Your price", money(b.base_amount_minor_units, b.currency)]] },
+    { kind: "button", label: "View booking", url: hostBooking(b) },
+    { kind: "text", muted: true, text: "On the day, scan the booker's pass or type their booking code to check them in." },
+  ]);
+  return withPass(email, b, "host");
+}
+
+/** The host hasn't answered a paid request: sent 2 h and 12 h after it came in, or by the team. */
+async function hostRequestReminder(data: Data): Promise<BuiltEmail | null> {
+  const b = await booking(data);
+  if (!b || b.status !== "requested") return null; // answered (or cancelled) in the meantime
+  const quote = b.pricing_status === "awaiting_quote";
+  const [accept, decline] = quote ? [null, null] : await Promise.all([emailActionUrl(b.id, b.location.host_id, "accept"), emailActionUrl(b.id, b.location.host_id, "decline")]);
+  const blocks: Block[] = [
+    { kind: "heading", text: quote ? "A price request is waiting for you" : "A booking request is waiting for you" },
+    { kind: "text", text: `Hi ${b.host.first_name}, ${b.booker.name} is still waiting to hear from you about ${b.location.title}.${quote ? " Send a price or decline." : " They've paid; accept to confirm it, or decline so they're refunded."}` },
+    { kind: "details", rows: [...bookingRows(b, { forHost: true }), ["Your price", money(b.base_amount_minor_units, b.currency)]] },
+  ];
+  if (accept && decline) blocks.push({ kind: "buttons", items: [{ label: "Accept", url: accept }, { label: "Decline", url: decline, secondary: true }] });
+  else blocks.push({ kind: "button", label: "Send a price", url: hostBooking(b) });
+  return page(`Reminder: ${b.booker.name} is waiting (${b.ref})`, "Please answer this request.", blocks);
+}
+
+/** A payment paper sent again by the team: receipt, tax invoice or credit note, as a PDF. */
+async function documentEmail(template: "receipt_document" | "invoice_document" | "credit_note_document", data: Data): Promise<BuiltEmail | null> {
+  const b = await booking(data);
+  if (!b) return null;
+  const inv = await import("../invoices/invoices.service");
+  let attachment: { filename: string; pdf: Uint8Array; number: string } | null = null;
+  try {
+    if (template === "receipt_document") {
+      const r = await inv.receiptPdf(str(data.paymentId));
+      attachment = { filename: r.filename, pdf: r.pdf, number: r.number };
+    } else if (template === "invoice_document") {
+      const i = await inv.getInvoice(str(data.invoiceId));
+      attachment = { filename: `${i.number.replace(/\//g, "-")}.pdf`, pdf: await inv.invoicePdf(i), number: i.number };
+    } else {
+      const n = await inv.getCreditNote(str(data.creditNoteId));
+      attachment = { filename: `${n.number.replace(/\//g, "-")}.pdf`, pdf: await inv.creditNotePdf(n), number: n.number };
+    }
+  } catch (error) {
+    console.error(`${template} for ${b.id} not built:`, error);
+    return null;
+  }
+  const word = template === "receipt_document" ? "payment receipt" : template === "invoice_document" ? "tax invoice" : "credit note";
+  const email = page(`Your ${word} ${attachment.number}`, `Your ${word} for booking ${b.ref} is attached.`, [
+    { kind: "heading", text: `Your ${word}` },
+    { kind: "text", text: `Hi ${b.booker.first_name}, your ${word} for ${b.location.title} (booking ${b.ref}) is attached as a PDF.` },
+    { kind: "details", rows: [[word[0]!.toUpperCase() + word.slice(1), attachment.number], ["Booking", b.ref], ["When", whenLabel(b.start_at, b.end_at, b.location.timezone)]] },
+    { kind: "button", label: "View booking", url: bookerBooking(b), secondary: true },
+  ]);
+  return { ...email, attachments: [{ filename: attachment.filename, content: Buffer.from(attachment.pdf), contentType: "application/pdf" }] };
 }
 
 async function bookingDeclined(data: Data): Promise<BuiltEmail | null> {
@@ -464,6 +570,16 @@ export async function buildEmail(template: EmailTemplate, data: Data, recipientI
       return bookingReminder(data);
     case "host_booking_reminder":
       return hostBookingReminder(data);
+    case "host_request_reminder":
+      return hostRequestReminder(data);
+    case "booking_details":
+      return bookingDetails(data);
+    case "host_booking_details":
+      return hostBookingDetails(data);
+    case "receipt_document":
+    case "invoice_document":
+    case "credit_note_document":
+      return documentEmail(template, data);
     case "welcome":
       return welcome(recipientId);
     default:

@@ -3,6 +3,7 @@ import { adminClient } from "../../lib/supabase";
 import { SAMPLE_VARS, SMS_FOR_EMAIL, smsVarsFor, SmsVars } from "./content";
 import { OutgoingSms, PROVIDERS, SmsProviderId } from "./providers";
 import { providerCredentials, recordProviderTest, reportUrl, smsSettings, SmsSettingsRow } from "./settings.service";
+import { messageLabels } from "../email/outbox.service";
 import { isIndianNumber, maskPhone, normalizePhone, renderSms, smsSegments } from "./text";
 
 /**
@@ -125,6 +126,8 @@ export interface QueueSmsInput {
   /** One text per key, ever. */
   key: string;
   data: Record<string, unknown>;
+  /** Someone on the team who sent it by hand; absent for automatic texts. */
+  triggeredBy?: string | null;
 }
 
 /** Queues a text and tries to send it now. Never throws. */
@@ -150,6 +153,8 @@ export async function queueSms(input: QueueSmsInput): Promise<void> {
         status: skip ? "skipped" : "queued",
         mode: settings.mode === "live" ? "live" : "test",
         last_error: skip,
+        ...(await messageLabels(input.userId, input.data)),
+        triggered_by: input.triggeredBy ?? null,
       })
       .select(COLUMNS)
       .single();
@@ -164,10 +169,11 @@ export async function queueSms(input: QueueSmsInput): Promise<void> {
 }
 
 /** Called for every transactional email: the matching text goes out too. Never throws. */
-export async function queueSmsForEmail(input: { userId: string; template: string; key: string; data: Record<string, unknown> }): Promise<void> {
+export async function queueSmsForEmail(input: { userId: string; template: string; key: string; data: Record<string, unknown>; triggeredBy?: string | null; noSms?: boolean }): Promise<void> {
+  if (input.noSms) return;
   const sms = SMS_FOR_EMAIL[input.template];
   if (!sms) return;
-  await queueSms({ userId: input.userId, template: sms, key: `${input.key}:sms`, data: input.data });
+  await queueSms({ userId: input.userId, template: sms, key: `${input.key}:sms`, data: input.data, triggeredBy: input.triggeredBy });
 }
 
 async function deliver(row: SmsRow): Promise<SmsStatus> {

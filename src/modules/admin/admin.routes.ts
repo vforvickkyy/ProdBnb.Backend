@@ -1,3 +1,4 @@
+import { adminBookingOpsRouter } from "../bookingOps/admin.routes";
 import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/requireRole";
@@ -221,6 +222,7 @@ adminRouter.delete("/catalog/:kind/:itemId", can("catalog.manage"), validate({ p
 // (bookings.service.ts) -- no new cancellation logic, no bypass of the
 // EXCLUDE constraint or the booking lifecycle's existing status guards.
 
+adminRouter.use(adminBookingOpsRouter);
 adminRouter.get("/bookings", can("bookings.view"), validate({ query: listBookingsQuerySchema }), getAdminBookings);
 adminRouter.get("/bookings/:id", can("bookings.view"), validate({ params: bookingIdParamSchema }), getAdminBookingDetail);
 adminRouter.post(

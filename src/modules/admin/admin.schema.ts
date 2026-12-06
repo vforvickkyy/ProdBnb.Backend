@@ -156,6 +156,12 @@ export const auditActionSchema = z.enum([
   "ADMIN_CREATED_NOTIFICATION_TEMPLATE",
   "ADMIN_UPDATED_NOTIFICATION_TEMPLATE",
   "ADMIN_DELETED_NOTIFICATION_TEMPLATE",
+  // Booking management: numbering, messages, reminders, check-in, papers
+  "ADMIN_UPDATED_NUMBERING",
+  "ADMIN_SENT_BOOKING_MESSAGE",
+  "ADMIN_CANCELLED_SCHEDULED_MESSAGE",
+  "ADMIN_CHECKED_IN_BOOKING",
+  "ADMIN_ISSUED_DOCUMENT",
 ]);
 
 export const auditTargetTypeSchema = z.enum([
@@ -185,6 +191,9 @@ export const auditTargetTypeSchema = z.enum([
   "coupon",
   "invoice",
   "notification_template",
+  "document_series",
+  "receipt",
+  "credit_note",
 ]);
 
 export const auditLogQuerySchema = z

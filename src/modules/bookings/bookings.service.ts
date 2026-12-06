@@ -1,3 +1,4 @@
+import { scheduleHostReminders } from "../bookingOps/comms.service";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { trackServerEvent } from "../analytics/analytics.service";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
@@ -884,6 +885,7 @@ async function createPriceRequest(
   const [row] = await withHiddenLocations([data as unknown as RawBookingRow]);
   const booking = toBookingDetail(row!);
   await notifyQuoteRequested(location.host_id, booking.id);
+  await scheduleHostReminders(booking.id);
   trackServerEvent(bookerId, "quote requested", analyticsProps(booking));
   return booking;
 }

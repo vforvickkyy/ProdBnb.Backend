@@ -411,3 +411,16 @@ begin
         ) types)
     || '))';
 end $$;
+
+-- ============================================================================
+-- Texts for the new messages (wording editable under Messaging -> SMS texts & DLT)
+-- ============================================================================
+
+insert into public.sms_templates (key, name, audience, category, sort_order, body) values
+  ('host_request_reminder', 'Reminder to answer a request (host)', 'host', 'transactional', 125,
+   'Reminder: {booker} is waiting for your answer on request {ref} for {place}, {when}. Accept or decline on {site} or the app. - {brand}'),
+  ('booking_details', 'Booking details (sent by the team)', 'booker', 'transactional', 95,
+   'Your booking {ref}: {place}, {when}. Your pass and details are on {site} and in the app. - {brand}'),
+  ('host_booking_details', 'Booking details (host, sent by the team)', 'host', 'transactional', 128,
+   'Booking {ref} at {place}: {when}, crew of {crew}, booked by {booker}. Details on {site} or the app. - {brand}')
+on conflict (key) do nothing;

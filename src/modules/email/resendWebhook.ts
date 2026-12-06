@@ -80,6 +80,8 @@ async function recordEvent(event: ResendEvent): Promise<void> {
     await adminClient.from("email_outbox").update({ delivered_at: at }).eq("provider_message_id", id).is("delivered_at", null);
   } else if (event.type === "email.bounced") {
     await adminClient.from("email_outbox").update({ bounced_at: at }).eq("provider_message_id", id).is("bounced_at", null);
+  } else if (event.type === "email.opened" || event.type === "email.clicked") {
+    await adminClient.from("email_outbox").update({ opened_at: at }).eq("provider_message_id", id).is("opened_at", null);
   }
 }
 
