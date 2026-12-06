@@ -24,6 +24,7 @@ import { hostPayoutsRouter } from "./modules/payouts/payouts.routes";
 import { contactsRouter } from "./modules/bookings/contacts.routes";
 import { hostCouponsRouter, publicOffersRouter } from "./modules/coupons/coupons.routes";
 import { myInvoicesRouter } from "./modules/invoices/invoices.routes";
+import { bookingOpsRouter } from "./modules/bookingOps/bookingOps.routes";
 import { getPublicSiteConfig } from "./modules/site/integrations.service";
 import { availabilityRouter } from "./modules/availability/availability.routes";
 import { billingRouter } from "./modules/billing/billing.routes";
@@ -151,6 +152,7 @@ export function createApp(): Express {
   app.use("/v1", mediaRouter);
   app.use("/v1", sectionsRouter);
   app.use("/v1", availabilityRouter);
+  app.use("/v1", bookingOpsRouter);
   app.use("/v1", bookingsRouter);
   app.use("/v1", pricingRouter);
   app.use("/v1", paymentsRouter);
