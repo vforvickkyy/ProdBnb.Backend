@@ -1388,6 +1388,46 @@
             "type": "string",
             "nullable": true,
             "format": "date-time"
+          },
+          "booking_code": {
+            "type": "string"
+          },
+          "check_in": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "method": {
+                "type": "string",
+                "enum": [
+                  "qr",
+                  "code",
+                  "manual"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "method"
+            ]
+          },
+          "completed_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "cancelled_by_role": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "booker",
+              "host",
+              "admin",
+              "system"
+            ]
           }
         },
         "required": [
@@ -1409,7 +1449,11 @@
           "hold_expired_at",
           "shoot",
           "pricing_status",
-          "quoted_at"
+          "quoted_at",
+          "booking_code",
+          "check_in",
+          "completed_at",
+          "cancelled_by_role"
         ]
       },
       "AdminBooking": {
@@ -1424,10 +1468,35 @@
                 "type": "string",
                 "nullable": true,
                 "format": "date-time"
+              },
+              "booking_number": {
+                "type": "integer"
+              },
+              "listing_code": {
+                "type": "string",
+                "nullable": true
+              },
+              "checked_in_at": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
+              "check_in_method": {
+                "type": "string",
+                "nullable": true
+              },
+              "invoice_number": {
+                "type": "string",
+                "nullable": true
               }
             },
             "required": [
-              "hold_expires_at"
+              "hold_expires_at",
+              "booking_number",
+              "listing_code",
+              "checked_in_at",
+              "check_in_method",
+              "invoice_number"
             ]
           }
         ]
@@ -1812,7 +1881,12 @@
               "ADMIN_SENT_RECEIPT",
               "ADMIN_CREATED_NOTIFICATION_TEMPLATE",
               "ADMIN_UPDATED_NOTIFICATION_TEMPLATE",
-              "ADMIN_DELETED_NOTIFICATION_TEMPLATE"
+              "ADMIN_DELETED_NOTIFICATION_TEMPLATE",
+              "ADMIN_UPDATED_NUMBERING",
+              "ADMIN_SENT_BOOKING_MESSAGE",
+              "ADMIN_CANCELLED_SCHEDULED_MESSAGE",
+              "ADMIN_CHECKED_IN_BOOKING",
+              "ADMIN_ISSUED_DOCUMENT"
             ]
           },
           "target_type": {
@@ -1843,7 +1917,10 @@
               "payout",
               "coupon",
               "invoice",
-              "notification_template"
+              "notification_template",
+              "document_series",
+              "receipt",
+              "credit_note"
             ]
           },
           "target_id": {
@@ -5172,6 +5249,12 @@
               "listing_restored",
               "payout_sent",
               "host_booking_reminder",
+              "host_request_reminder",
+              "booking_details",
+              "host_booking_details",
+              "receipt_document",
+              "invoice_document",
+              "credit_note_document",
               "welcome",
               "auth_signup",
               "auth_recovery",
@@ -6871,11 +6954,1011 @@
           "created_at",
           "updated_at"
         ]
+      },
+      "BookingPersonCard": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "joined_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "nullable": true
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "bookings": {
+            "type": "integer"
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "cancelled": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "phone",
+          "joined_at",
+          "status",
+          "city",
+          "bookings",
+          "completed",
+          "cancelled"
+        ]
+      },
+      "AdminBookingOverview": {
+        "type": "object",
+        "properties": {
+          "booking_number": {
+            "type": "integer"
+          },
+          "booking_code": {
+            "type": "string"
+          },
+          "listing": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              },
+              "listing_code": {
+                "type": "string",
+                "nullable": true
+              },
+              "address": {
+                "type": "string"
+              },
+              "timezone": {
+                "type": "string"
+              },
+              "instant": {
+                "type": "boolean"
+              },
+              "price_on_request": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "listing_code",
+              "address",
+              "timezone",
+              "instant",
+              "price_on_request"
+            ]
+          },
+          "booker": {
+            "$ref": "#/components/schemas/BookingPersonCard"
+          },
+          "host": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookingPersonCard"
+              },
+              {
+                "nullable": true
+              }
+            ]
+          },
+          "papers": {
+            "type": "object",
+            "properties": {
+              "invoice": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "number": {
+                    "type": "string"
+                  },
+                  "issued_at": {
+                    "type": "string"
+                  },
+                  "total_minor_units": {
+                    "type": "integer"
+                  },
+                  "currency": {
+                    "type": "string"
+                  },
+                  "delivery_status": {
+                    "type": "string"
+                  },
+                  "sent_at": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "sent_to": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "id",
+                  "number",
+                  "issued_at",
+                  "total_minor_units",
+                  "currency",
+                  "delivery_status",
+                  "sent_at",
+                  "sent_to"
+                ]
+              },
+              "receipts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "number": {
+                      "type": "string"
+                    },
+                    "payment_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "issued_at": {
+                      "type": "string"
+                    },
+                    "amount_minor_units": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "number",
+                    "payment_id",
+                    "issued_at",
+                    "amount_minor_units",
+                    "currency",
+                    "method"
+                  ]
+                }
+              },
+              "credit_notes": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "number": {
+                      "type": "string"
+                    },
+                    "issued_at": {
+                      "type": "string"
+                    },
+                    "amount_minor_units": {
+                      "type": "integer"
+                    },
+                    "currency": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "number",
+                    "issued_at",
+                    "amount_minor_units",
+                    "currency",
+                    "reason"
+                  ]
+                }
+              },
+              "invoice_pending_reason": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "invoice",
+              "receipts",
+              "credit_notes",
+              "invoice_pending_reason"
+            ]
+          },
+          "pass": {
+            "type": "object",
+            "properties": {
+              "audience": {
+                "type": "string"
+              },
+              "booking_code": {
+                "type": "string"
+              },
+              "link": {
+                "type": "string",
+                "nullable": true
+              },
+              "qr_svg": {
+                "type": "string",
+                "nullable": true
+              },
+              "valid": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "audience",
+              "booking_code",
+              "link",
+              "qr_svg",
+              "valid"
+            ]
+          },
+          "check_in": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string",
+                "nullable": true
+              },
+              "by": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "method",
+              "by"
+            ]
+          },
+          "completed": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "at": {
+                "type": "string"
+              },
+              "by": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "at",
+              "by"
+            ]
+          },
+          "cancelled_by": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "role": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "role",
+              "name"
+            ]
+          },
+          "refund": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "payment_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "paid_minor_units": {
+                "type": "integer"
+              },
+              "refunded_minor_units": {
+                "type": "integer"
+              },
+              "refundable_minor_units": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "payment_id",
+              "paid_minor_units",
+              "refunded_minor_units",
+              "refundable_minor_units"
+            ]
+          }
+        },
+        "required": [
+          "booking_number",
+          "booking_code",
+          "listing",
+          "booker",
+          "host",
+          "papers",
+          "pass",
+          "check_in",
+          "completed",
+          "cancelled_by",
+          "refund"
+        ]
+      },
+      "BookingTimelineItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "message",
+              "action",
+              "scheduled"
+            ]
+          },
+          "channel": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "email",
+              "sms",
+              "push"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "booker",
+              "host",
+              "team",
+              "other"
+            ]
+          },
+          "recipient": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "to": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "queued",
+              "sent",
+              "delivered",
+              "opened",
+              "failed",
+              "bounced",
+              "skipped",
+              "cancelled",
+              "done"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "nullable": true
+          },
+          "by": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "role"
+            ]
+          },
+          "booking": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "code"
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "send_now",
+                "cancel"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "at",
+          "type",
+          "channel",
+          "title",
+          "audience",
+          "recipient",
+          "to",
+          "status",
+          "detail",
+          "by",
+          "booking"
+        ]
+      },
+      "BookingSendOption": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "audience": {
+            "type": "string",
+            "enum": [
+              "booker",
+              "host"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "unavailable": {
+            "type": "string",
+            "nullable": true
+          },
+          "channels": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "object",
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "available",
+                  "reason"
+                ]
+              },
+              "sms": {
+                "type": "object",
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "available",
+                  "reason"
+                ]
+              },
+              "push": {
+                "type": "object",
+                "properties": {
+                  "available": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "available",
+                  "reason"
+                ]
+              }
+            },
+            "required": [
+              "email",
+              "sms",
+              "push"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "audience",
+          "label",
+          "description",
+          "unavailable",
+          "channels"
+        ]
+      },
+      "NumberingSettings": {
+        "type": "object",
+        "properties": {
+          "booking": {
+            "type": "object",
+            "properties": {
+              "prefix": {
+                "type": "string"
+              },
+              "length": {
+                "anyOf": [
+                  {
+                    "type": "number",
+                    "enum": [
+                      6
+                    ]
+                  },
+                  {
+                    "type": "number",
+                    "enum": [
+                      8
+                    ]
+                  }
+                ]
+              },
+              "example": {
+                "type": "string"
+              },
+              "issued": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "prefix",
+              "length",
+              "example",
+              "issued"
+            ]
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "invoice",
+                    "receipt",
+                    "credit_note"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "prefix": {
+                  "type": "string"
+                },
+                "pattern": {
+                  "type": "string"
+                },
+                "reset": {
+                  "type": "string",
+                  "enum": [
+                    "financial_year",
+                    "calendar_year",
+                    "never"
+                  ]
+                },
+                "next": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "label",
+                "prefix",
+                "pattern",
+                "reset",
+                "next"
+              ]
+            }
+          }
+        },
+        "required": [
+          "booking",
+          "documents"
+        ]
       }
     },
     "parameters": {}
   },
   "paths": {
+    "/site/sign-in-methods": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Website"
+        ],
+        "summary": "Sign-in methods shown by the website and apps, and the email code length",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "object",
+                          "properties": {
+                            "email_password": {
+                              "type": "boolean"
+                            },
+                            "email_code": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "google": {
+                              "type": "boolean"
+                            },
+                            "apple": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "email_password",
+                            "email_code",
+                            "phone",
+                            "google",
+                            "apple"
+                          ]
+                        },
+                        "email_code_length": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "methods",
+                        "email_code_length"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin",
+          "Website"
+        ],
+        "summary": "Switch sign-in methods on or off (email + password or email code must stay on)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email_password": {
+                    "type": "boolean"
+                  },
+                  "email_code": {
+                    "type": "boolean"
+                  },
+                  "phone": {
+                    "type": "boolean"
+                  },
+                  "google": {
+                    "type": "boolean"
+                  },
+                  "apple": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "methods": {
+                          "type": "object",
+                          "properties": {
+                            "email_password": {
+                              "type": "boolean"
+                            },
+                            "email_code": {
+                              "type": "boolean"
+                            },
+                            "phone": {
+                              "type": "boolean"
+                            },
+                            "google": {
+                              "type": "boolean"
+                            },
+                            "apple": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "email_password",
+                            "email_code",
+                            "phone",
+                            "google",
+                            "apple"
+                          ]
+                        },
+                        "email_code_length": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "methods",
+                        "email_code_length"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          }
+        }
+      }
+    },
+    "/site/integrations/posthog": {
+      "put": {
+        "tags": [
+          "Admin",
+          "Website"
+        ],
+        "summary": "Connect PostHog analytics. The project key is public by design; the optional personal API key goes to Vault",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "project_key": {
+                    "type": "string",
+                    "pattern": "^phc_[0-9A-Za-z]{20,80}$"
+                  },
+                  "host": {
+                    "type": "string",
+                    "enum": [
+                      "https://us.i.posthog.com",
+                      "https://eu.i.posthog.com"
+                    ],
+                    "default": "https://us.i.posthog.com"
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "pattern": "^\\d{1,12}$"
+                  },
+                  "capture_enabled": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "web_replay_sample_rate": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
+                    "default": 0.1
+                  },
+                  "app_replay_enabled": {
+                    "type": "boolean",
+                    "default": false
+                  },
+                  "personal_api_key": {
+                    "type": "string",
+                    "pattern": "^phx_[0-9A-Za-z]{20,80}$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SiteIntegrationStatus"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/dashboard": {
       "get": {
         "tags": [
@@ -8455,6 +9538,15 @@
           },
           {
             "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1,
               "default": 1
@@ -9268,7 +10360,10 @@
                 "payout",
                 "coupon",
                 "invoice",
-                "notification_template"
+                "notification_template",
+                "document_series",
+                "receipt",
+                "credit_note"
               ]
             },
             "required": false,
@@ -9370,7 +10465,12 @@
                 "ADMIN_SENT_RECEIPT",
                 "ADMIN_CREATED_NOTIFICATION_TEMPLATE",
                 "ADMIN_UPDATED_NOTIFICATION_TEMPLATE",
-                "ADMIN_DELETED_NOTIFICATION_TEMPLATE"
+                "ADMIN_DELETED_NOTIFICATION_TEMPLATE",
+                "ADMIN_UPDATED_NUMBERING",
+                "ADMIN_SENT_BOOKING_MESSAGE",
+                "ADMIN_CANCELLED_SCHEDULED_MESSAGE",
+                "ADMIN_CHECKED_IN_BOOKING",
+                "ADMIN_ISSUED_DOCUMENT"
               ]
             },
             "required": false,
@@ -13241,16 +14341,16 @@
                         "nullable": true,
                         "format": "email"
                       },
+                      "auth_from_email": {
+                        "type": "string",
+                        "nullable": true,
+                        "format": "email"
+                      },
                       "max_per_minute": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 1000,
                         "default": 60
-                      },
-                      "auth_from_email": {
-                        "type": "string",
-                        "nullable": true,
-                        "format": "email"
                       }
                     },
                     "required": [
@@ -16730,289 +17830,6 @@
         }
       }
     },
-    "/site/integrations/posthog": {
-      "put": {
-        "tags": [
-          "Admin",
-          "Website"
-        ],
-        "summary": "Connect PostHog analytics. The project key is public by design; the optional personal API key goes to Vault",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "additionalProperties": false,
-                "properties": {
-                  "project_key": {
-                    "type": "string",
-                    "pattern": "^phc_[0-9A-Za-z]{20,80}$"
-                  },
-                  "host": {
-                    "type": "string",
-                    "enum": [
-                      "https://us.i.posthog.com",
-                      "https://eu.i.posthog.com"
-                    ],
-                    "default": "https://us.i.posthog.com"
-                  },
-                  "project_id": {
-                    "type": "string",
-                    "nullable": true,
-                    "pattern": "^\\d{1,12}$"
-                  },
-                  "capture_enabled": {
-                    "type": "boolean",
-                    "default": true
-                  },
-                  "web_replay_sample_rate": {
-                    "type": "number",
-                    "minimum": 0,
-                    "maximum": 1,
-                    "default": 0.1
-                  },
-                  "app_replay_enabled": {
-                    "type": "boolean",
-                    "default": false
-                  },
-                  "personal_api_key": {
-                    "type": "string",
-                    "pattern": "^phx_[0-9A-Za-z]{20,80}$"
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "$ref": "#/components/schemas/SiteIntegrationStatus"
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error"
-          },
-          "401": {
-            "description": "Missing/invalid bearer token"
-          },
-          "403": {
-            "description": "Authenticated but not an admin"
-          },
-          "404": {
-            "description": "Not found"
-          }
-        }
-      }
-    },
-    "/site/sign-in-methods": {
-      "get": {
-        "tags": [
-          "Admin",
-          "Website"
-        ],
-        "summary": "Sign-in methods shown by the website and apps, and the email code length",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "methods": {
-                          "type": "object",
-                          "properties": {
-                            "email_password": {
-                              "type": "boolean"
-                            },
-                            "email_code": {
-                              "type": "boolean"
-                            },
-                            "phone": {
-                              "type": "boolean"
-                            },
-                            "google": {
-                              "type": "boolean"
-                            },
-                            "apple": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "email_password",
-                            "email_code",
-                            "phone",
-                            "google",
-                            "apple"
-                          ]
-                        },
-                        "email_code_length": {
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "methods",
-                        "email_code_length"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error"
-          },
-          "401": {
-            "description": "Missing/invalid bearer token"
-          },
-          "403": {
-            "description": "Authenticated but not an admin"
-          }
-        }
-      },
-      "patch": {
-        "tags": [
-          "Admin",
-          "Website"
-        ],
-        "summary": "Switch sign-in methods on or off (email + password or email code must stay on)",
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "properties": {
-                  "email_password": {
-                    "type": "boolean"
-                  },
-                  "email_code": {
-                    "type": "boolean"
-                  },
-                  "phone": {
-                    "type": "boolean"
-                  },
-                  "google": {
-                    "type": "boolean"
-                  },
-                  "apple": {
-                    "type": "boolean"
-                  },
-                  "reason": {
-                    "type": "string",
-                    "nullable": true,
-                    "maxLength": 500
-                  }
-                },
-                "additionalProperties": false
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "methods": {
-                          "type": "object",
-                          "properties": {
-                            "email_password": {
-                              "type": "boolean"
-                            },
-                            "email_code": {
-                              "type": "boolean"
-                            },
-                            "phone": {
-                              "type": "boolean"
-                            },
-                            "google": {
-                              "type": "boolean"
-                            },
-                            "apple": {
-                              "type": "boolean"
-                            }
-                          },
-                          "required": [
-                            "email_password",
-                            "email_code",
-                            "phone",
-                            "google",
-                            "apple"
-                          ]
-                        },
-                        "email_code_length": {
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "methods",
-                        "email_code_length"
-                      ]
-                    }
-                  },
-                  "required": [
-                    "data"
-                  ]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Validation error"
-          },
-          "401": {
-            "description": "Missing/invalid bearer token"
-          },
-          "403": {
-            "description": "Authenticated but not an admin"
-          }
-        }
-      }
-    },
     "/site/integrations/vercel": {
       "put": {
         "tags": [
@@ -19323,6 +20140,12 @@
                 "listing_restored",
                 "payout_sent",
                 "host_booking_reminder",
+                "host_request_reminder",
+                "booking_details",
+                "host_booking_details",
+                "receipt_document",
+                "invoice_document",
+                "credit_note_document",
                 "welcome",
                 "auth_signup",
                 "auth_recovery",
@@ -23758,6 +24581,1118 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/AdminSms"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/overview": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "The booking page: running number, both people, listing, papers, pass, check-in, refund state (bookings.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminBookingOverview"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/pass.pdf": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "The booking pass PDF with its QR code (bookings.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A PDF file",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/timeline": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "Everything sent about the booking and done to it, plus scheduled reminders, newest first (bookings.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BookingTimelineItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/users/{id}/timeline": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Users"
+        ],
+        "summary": "Everything sent to one person and done by them on bookings, newest first (users.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BookingTimelineItem"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/send-options": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "Messages the team can send about this booking, with each channel's availability and why not (bookings.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/BookingSendOption"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/messages": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "Send one message now through the chosen channels (bookings.manage). 409 if sent in the last minute. Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 40
+                  },
+                  "audience": {
+                    "type": "string",
+                    "enum": [
+                      "booker",
+                      "host"
+                    ]
+                  },
+                  "channels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "email",
+                        "sms",
+                        "push"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 3
+                  }
+                },
+                "required": [
+                  "message",
+                  "audience",
+                  "channels"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "sent": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "email",
+                              "sms",
+                              "push"
+                            ]
+                          }
+                        },
+                        "skipped": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "channel": {
+                                "type": "string",
+                                "enum": [
+                                  "email",
+                                  "sms",
+                                  "push"
+                                ]
+                              },
+                              "reason": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "channel",
+                              "reason"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "sent",
+                        "skipped"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/scheduled/{messageId}/send-now": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "Send a scheduled host reminder now (bookings.manage). Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "messageId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "result": {
+                          "type": "string",
+                          "enum": [
+                            "sent",
+                            "skipped"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "result"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/scheduled/{messageId}/cancel": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "Cancel a scheduled host reminder (bookings.manage). Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "messageId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "result": {
+                          "type": "string",
+                          "enum": [
+                            "cancelled"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "result"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/cancellation": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "Cancel with a required reason, a refund choice (none / full / partial) and who is told (bookings.manage). Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500
+                  },
+                  "refund": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "full",
+                      "partial"
+                    ]
+                  },
+                  "refund_amount_minor_units": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true
+                  },
+                  "notify": {
+                    "type": "object",
+                    "properties": {
+                      "booker": {
+                        "type": "boolean"
+                      },
+                      "host": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "booker",
+                      "host"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "reason",
+                  "refund",
+                  "notify"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "booking": {
+                          "$ref": "#/components/schemas/BookingDetail"
+                        },
+                        "refund": {
+                          "nullable": true
+                        },
+                        "refund_error": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      },
+                      "required": [
+                        "booking",
+                        "refund_error"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/bookings/{id}/check-in": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Bookings"
+        ],
+        "summary": "Check the booker in by hand, from 12 hours before the start (bookings.manage). Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "note": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                },
+                "default": {},
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "booking_id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "booking_code": {
+                          "type": "string"
+                        },
+                        "checked_in_at": {
+                          "type": "string"
+                        },
+                        "method": {
+                          "type": "string",
+                          "enum": [
+                            "qr",
+                            "code",
+                            "manual"
+                          ]
+                        },
+                        "already": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "booking_id",
+                        "booking_code",
+                        "checked_in_at",
+                        "method",
+                        "already"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/credit-notes/{id}/pdf": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Invoices"
+        ],
+        "summary": "Download a credit note PDF (payments.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A PDF file",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/credit-notes/{id}/send": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Invoices"
+        ],
+        "summary": "Email a credit note to the booker (invoices.manage)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "to": {
+                    "type": "string",
+                    "format": "email"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "to"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/numbering": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Settings"
+        ],
+        "summary": "Booking code prefix and length, and the invoice / receipt / credit note number patterns (settings.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/NumberingSettings"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Admin",
+          "Settings"
+        ],
+        "summary": "Change numbering (settings.manage). Patterns that break GST rules or could repeat numbers are refused. Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "booking": {
+                    "type": "object",
+                    "properties": {
+                      "prefix": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 6
+                      },
+                      "length": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                            "enum": [
+                              6
+                            ]
+                          },
+                          {
+                            "type": "number",
+                            "enum": [
+                              8
+                            ]
+                          }
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "documents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "invoice",
+                            "receipt",
+                            "credit_note"
+                          ]
+                        },
+                        "prefix": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8
+                        },
+                        "pattern": {
+                          "type": "string",
+                          "minLength": 5,
+                          "maxLength": 40
+                        },
+                        "reset": {
+                          "type": "string",
+                          "enum": [
+                            "financial_year",
+                            "calendar_year",
+                            "never"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 3
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/NumberingSettings"
                     }
                   },
                   "required": [

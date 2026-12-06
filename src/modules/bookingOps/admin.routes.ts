@@ -16,9 +16,9 @@ import { bookingTimeline, cancelScheduled, personTimeline, sendBookingMessage, s
  */
 export const adminBookingOpsRouter = Router();
 
-const idParam = z.object({ id: z.string().uuid() });
-const scheduledParam = z.object({ id: z.string().uuid(), messageId: z.string().uuid() });
-const sendBody = z
+export const idParam = z.object({ id: z.string().uuid() });
+export const scheduledParam = z.object({ id: z.string().uuid(), messageId: z.string().uuid() });
+export const sendBody = z
   .object({
     message: z.string().min(1).max(40),
     audience: z.enum(["booker", "host"]),
@@ -98,7 +98,7 @@ adminBookingOpsRouter.get("/bookings/:id/pass.pdf", can("bookings.view"), valida
   res.status(200).end(Buffer.from(out.pdf));
 });
 
-const cancelBody = z
+export const cancelBody = z
   .object({
     reason: z.string().trim().min(3).max(500),
     refund: z.enum(["none", "full", "partial"]),
@@ -125,7 +125,7 @@ adminBookingOpsRouter.post(
   }
 );
 
-const checkInBody = z.object({ note: z.string().trim().max(500).optional() }).strict().default({});
+export const checkInBody = z.object({ note: z.string().trim().max(500).optional() }).strict().default({});
 
 adminBookingOpsRouter.post(
   "/bookings/:id/check-in",
@@ -167,7 +167,7 @@ adminBookingOpsRouter.get("/numbering", can("settings.view"), async (_req: Reque
   ok(res, await getNumbering());
 });
 
-const numberingBody = z
+export const numberingBody = z
   .object({
     booking: z.object({ prefix: z.string().trim().min(1).max(6).optional(), length: z.union([z.literal(6), z.literal(8)]).optional() }).strict().optional(),
     documents: z

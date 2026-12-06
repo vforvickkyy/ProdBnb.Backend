@@ -16,7 +16,15 @@
  * src/types/admin-api.d.ts from `{ data?: unknown }` into real, checkable
  * response types for every endpoint.
  */
-import { writeFileSync } from "fs";
+import {
+  cancelBody as bookingCancelBody,
+  checkInBody as bookingCheckInBody,
+  idParam as bookingOpsIdParam,
+  numberingBody as bookingNumberingBody,
+  scheduledParam as bookingScheduledParam,
+  sendBody as bookingSendBody,
+} from "../src/modules/bookingOps/admin.routes";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { extendZodWithOpenApi, OpenApiGeneratorV3, OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
@@ -611,12 +619,27 @@ const bookingDetailSchema = z
       .openapi("BookingShootDetails"),
     pricing_status: z.enum(["priced", "awaiting_quote", "quoted"]),
     quoted_at: z.string().datetime().nullable(),
+    booking_code: z.string(),
+    check_in: z.object({ at: z.string().datetime(), method: z.enum(["qr", "code", "manual"]) }).nullable(),
+    completed_at: z.string().datetime().nullable(),
+    cancelled_by_role: z.enum(["booker", "host", "admin", "system"]).nullable(),
   })
   .openapi("BookingDetail");
 
 // Admin booking reads add when an unpaid active booking's hold lapses (null when paid, inactive,
 // or unpaid-hold expiry is off).
-const adminBookingSchema = bookingDetailSchema.extend({ hold_expires_at: z.string().datetime().nullable() }).openapi("AdminBooking");
+// Plus, for the team only: the running number (#42), the listing's ID, check-in details and the
+// invoice number.
+const adminBookingSchema = bookingDetailSchema
+  .extend({
+    hold_expires_at: z.string().datetime().nullable(),
+    booking_number: z.number().int(),
+    listing_code: z.string().nullable(),
+    checked_in_at: z.string().datetime().nullable(),
+    check_in_method: z.string().nullable(),
+    invoice_number: z.string().nullable(),
+  })
+  .openapi("AdminBooking");
 
 registry.registerPath({
   method: "get",
@@ -3438,6 +3461,236 @@ registry.registerPath({
   responses: { "200": okResponse(adminSmsSchema), ...errorResponses },
 });
 
+
+// -- Booking management: page overview, messages, reminders, cancel, check-in, numbering -------------
+
+const timelineItemSchema = z
+  .object({
+    id: z.string(),
+    at: z.string(),
+    type: z.enum(["message", "action", "scheduled"]),
+    channel: z.enum(["email", "sms", "push"]).nullable(),
+    title: z.string(),
+    audience: z.enum(["booker", "host", "team", "other"]).nullable(),
+    recipient: z.object({ id: z.string(), name: z.string() }).nullable(),
+    to: z.string().nullable(),
+    status: z.enum(["scheduled", "queued", "sent", "delivered", "opened", "failed", "bounced", "skipped", "cancelled", "done"]),
+    detail: z.string().nullable(),
+    by: z.object({ id: z.string(), name: z.string(), role: z.string() }).nullable(),
+    booking: z.object({ id: z.string(), code: z.string() }).nullable(),
+    actions: z.array(z.enum(["send_now", "cancel"])).optional(),
+  })
+  .openapi("BookingTimelineItem");
+const channelStateSchema = z.object({ available: z.boolean(), reason: z.string().nullable() });
+const sendOptionSchema = z
+  .object({
+    key: z.string(),
+    audience: z.enum(["booker", "host"]),
+    label: z.string(),
+    description: z.string(),
+    unavailable: z.string().nullable(),
+    channels: z.object({ email: channelStateSchema, sms: channelStateSchema, push: channelStateSchema }),
+  })
+  .openapi("BookingSendOption");
+const personCardSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    joined_at: z.string().nullable(),
+    status: z.string().nullable(),
+    city: z.string().nullable(),
+    bookings: z.number().int(),
+    completed: z.number().int(),
+    cancelled: z.number().int(),
+  })
+  .openapi("BookingPersonCard");
+const invoicePaperSchema = z.object({
+  id: z.string().uuid(),
+  number: z.string(),
+  issued_at: z.string(),
+  total_minor_units: z.number().int(),
+  currency: z.string(),
+  delivery_status: z.string(),
+  sent_at: z.string().nullable(),
+  sent_to: z.string().nullable(),
+});
+const receiptPaperSchema = z.object({
+  id: z.string().uuid(),
+  number: z.string(),
+  payment_id: z.string().uuid(),
+  issued_at: z.string(),
+  amount_minor_units: z.number().int(),
+  currency: z.string(),
+  method: z.string().nullable(),
+});
+const creditPaperSchema = z.object({
+  id: z.string().uuid(),
+  number: z.string(),
+  issued_at: z.string(),
+  amount_minor_units: z.number().int(),
+  currency: z.string(),
+  reason: z.string().nullable(),
+});
+const bookingOverviewSchema = z
+  .object({
+    booking_number: z.number().int(),
+    booking_code: z.string(),
+    listing: z
+      .object({ id: z.string().uuid(), title: z.string(), listing_code: z.string().nullable(), address: z.string(), timezone: z.string(), instant: z.boolean(), price_on_request: z.boolean() })
+      .nullable(),
+    booker: personCardSchema,
+    host: personCardSchema.nullable(),
+    papers: z.object({ invoice: invoicePaperSchema.nullable(), receipts: z.array(receiptPaperSchema), credit_notes: z.array(creditPaperSchema), invoice_pending_reason: z.string().nullable() }),
+    pass: z.object({ audience: z.string(), booking_code: z.string(), link: z.string().nullable(), qr_svg: z.string().nullable(), valid: z.boolean() }),
+    check_in: z.object({ at: z.string(), method: z.string().nullable(), by: z.object({ id: z.string(), name: z.string() }).nullable() }).nullable(),
+    completed: z.object({ at: z.string(), by: z.object({ id: z.string(), name: z.string() }).nullable() }).nullable(),
+    cancelled_by: z.object({ role: z.string(), name: z.string().nullable() }).nullable(),
+    refund: z.object({ payment_id: z.string().uuid(), paid_minor_units: z.number().int(), refunded_minor_units: z.number().int(), refundable_minor_units: z.number().int() }).nullable(),
+  })
+  .openapi("AdminBookingOverview");
+const numberingSchema = z
+  .object({
+    booking: z.object({ prefix: z.string(), length: z.union([z.literal(6), z.literal(8)]), example: z.string(), issued: z.number().int() }),
+    documents: z.array(
+      z.object({ kind: z.enum(["invoice", "receipt", "credit_note"]), label: z.string(), prefix: z.string(), pattern: z.string(), reset: z.enum(["financial_year", "calendar_year", "never"]), next: z.string() })
+    ),
+  })
+  .openapi("NumberingSettings");
+
+registry.registerPath({
+  method: "get",
+  path: "/bookings/{id}/overview",
+  tags: ["Admin", "Bookings"],
+  summary: "The booking page: running number, both people, listing, papers, pass, check-in, refund state (bookings.view)",
+  security,
+  request: { params: bookingOpsIdParam },
+  responses: { "200": okResponse(bookingOverviewSchema), ...errorResponses },
+});
+registry.registerPath({
+  method: "get",
+  path: "/bookings/{id}/pass.pdf",
+  tags: ["Admin", "Bookings"],
+  summary: "The booking pass PDF with its QR code (bookings.view)",
+  security,
+  request: { params: bookingOpsIdParam },
+  responses: { "200": pdfResponse, ...errorResponses },
+});
+registry.registerPath({
+  method: "get",
+  path: "/bookings/{id}/timeline",
+  tags: ["Admin", "Bookings"],
+  summary: "Everything sent about the booking and done to it, plus scheduled reminders, newest first (bookings.view)",
+  security,
+  request: { params: bookingOpsIdParam },
+  responses: { "200": okResponse(z.array(timelineItemSchema)), ...errorResponses },
+});
+registry.registerPath({
+  method: "get",
+  path: "/users/{id}/timeline",
+  tags: ["Admin", "Users"],
+  summary: "Everything sent to one person and done by them on bookings, newest first (users.view)",
+  security,
+  request: { params: bookingOpsIdParam },
+  responses: { "200": okResponse(z.array(timelineItemSchema)), ...errorResponses },
+});
+registry.registerPath({
+  method: "get",
+  path: "/bookings/{id}/send-options",
+  tags: ["Admin", "Bookings"],
+  summary: "Messages the team can send about this booking, with each channel's availability and why not (bookings.view)",
+  security,
+  request: { params: bookingOpsIdParam },
+  responses: { "200": okResponse(z.array(sendOptionSchema)), ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/bookings/{id}/messages",
+  tags: ["Admin", "Bookings"],
+  summary: "Send one message now through the chosen channels (bookings.manage). 409 if sent in the last minute. Audited",
+  security,
+  request: { params: bookingOpsIdParam, body: jsonBody(bookingSendBody) },
+  responses: {
+    "200": okResponse(z.object({ sent: z.array(z.enum(["email", "sms", "push"])), skipped: z.array(z.object({ channel: z.enum(["email", "sms", "push"]), reason: z.string() })) })),
+    ...errorResponses,
+  },
+});
+registry.registerPath({
+  method: "post",
+  path: "/bookings/{id}/scheduled/{messageId}/send-now",
+  tags: ["Admin", "Bookings"],
+  summary: "Send a scheduled host reminder now (bookings.manage). Audited",
+  security,
+  request: { params: bookingScheduledParam },
+  responses: { "200": okResponse(z.object({ result: z.enum(["sent", "skipped"]) })), ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/bookings/{id}/scheduled/{messageId}/cancel",
+  tags: ["Admin", "Bookings"],
+  summary: "Cancel a scheduled host reminder (bookings.manage). Audited",
+  security,
+  request: { params: bookingScheduledParam },
+  responses: { "200": okResponse(z.object({ result: z.literal("cancelled") })), ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/bookings/{id}/cancellation",
+  tags: ["Admin", "Bookings"],
+  summary: "Cancel with a required reason, a refund choice (none / full / partial) and who is told (bookings.manage). Audited",
+  security,
+  request: { params: bookingOpsIdParam, body: jsonBody(bookingCancelBody) },
+  responses: { "200": okResponse(z.object({ booking: bookingDetailSchema, refund: z.unknown(), refund_error: z.string().nullable() })), ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/bookings/{id}/check-in",
+  tags: ["Admin", "Bookings"],
+  summary: "Check the booker in by hand, from 12 hours before the start (bookings.manage). Audited",
+  security,
+  request: { params: bookingOpsIdParam, body: jsonBody(bookingCheckInBody) },
+  responses: {
+    "200": okResponse(z.object({ booking_id: z.string().uuid(), booking_code: z.string(), checked_in_at: z.string(), method: z.enum(["qr", "code", "manual"]), already: z.boolean() })),
+    ...errorResponses,
+  },
+});
+registry.registerPath({
+  method: "get",
+  path: "/credit-notes/{id}/pdf",
+  tags: ["Admin", "Invoices"],
+  summary: "Download a credit note PDF (payments.view)",
+  security,
+  request: { params: bookingOpsIdParam },
+  responses: { "200": pdfResponse, ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/credit-notes/{id}/send",
+  tags: ["Admin", "Invoices"],
+  summary: "Email a credit note to the booker (invoices.manage)",
+  security,
+  request: { params: bookingOpsIdParam, body: jsonBody(z.object({ to: z.string().email().optional() })) },
+  responses: { "200": okResponse(z.object({ to: z.string() })), ...errorResponses },
+});
+registry.registerPath({
+  method: "get",
+  path: "/numbering",
+  tags: ["Admin", "Settings"],
+  summary: "Booking code prefix and length, and the invoice / receipt / credit note number patterns (settings.view)",
+  security,
+  responses: { "200": okResponse(numberingSchema), ...errorResponses },
+});
+registry.registerPath({
+  method: "patch",
+  path: "/numbering",
+  tags: ["Admin", "Settings"],
+  summary: "Change numbering (settings.manage). Patterns that break GST rules or could repeat numbers are refused. Audited",
+  security,
+  request: { body: jsonBody(bookingNumberingBody) },
+  responses: { "200": okResponse(numberingSchema), ...errorResponses },
+});
+
 const generator = new OpenApiGeneratorV3(registry.definitions);
 const document = generator.generateDocument({
   openapi: "3.0.0",
@@ -3451,6 +3704,14 @@ const document = generator.generateDocument({
   },
   servers: [{ url: "/v1/admin" }],
 });
+
+// Paths described by hand (docs/admin-openapi.extra.json) are merged in, so regenerating never drops
+// them. A generated path with the same name wins.
+const extraPath = join(__dirname, "../docs/admin-openapi.extra.json");
+if (existsSync(extraPath)) {
+  const extra = JSON.parse(readFileSync(extraPath, "utf8")) as { paths?: Record<string, unknown> };
+  document.paths = { ...(extra.paths ?? {}), ...document.paths } as typeof document.paths;
+}
 
 const outPath = join(__dirname, "../docs/admin-openapi.json");
 writeFileSync(outPath, JSON.stringify(document, null, 2) + "\n");
