@@ -1,4 +1,4 @@
-import { Request, Response, Router } from "express";
+import express, { Request, Response, Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { validate } from "../../middleware/validate";
 import { ok } from "../../utils/respond";
@@ -38,6 +38,7 @@ import {
   updateInvoiceSettings,
   type InvoiceSettings,
 } from "./invoices.service";
+import { brandLogo, currentLogoImage, LOGO_MAX_BYTES, removeCustomLogo, saveCustomLogo, uploadedLogo } from "./logo";
 
 type IdParam = { id: string };
 
@@ -73,6 +74,41 @@ adminInvoicesRouter.patch("/invoice-settings", can("invoices.manage"), validate(
   const input = req.valid!.body as InvoiceSettingsInput;
   const settings = await updateInvoiceSettings(input as Partial<InvoiceSettings>, req.user!.id);
   await writeAuditLog(req.user!.id, "ADMIN_UPDATED_INVOICE_SETTINGS", "settings", settings.id, null, { fields: Object.keys(input) });
+  ok(res, { ...settings, missing: missingSettings(settings), email_connected: await emailReady() });
+});
+/** The logo the papers print now (brand or uploaded); 204 when the logo is turned off. `?which=brand` / `custom` give that logo whether or not it is in use. */
+adminInvoicesRouter.get("/invoice-settings/logo", can("payments.view"), async (req: Request, res: Response) => {
+  // ?which=brand / custom: that logo whatever is in use (for the editor's preview).
+  const logo = req.query.which === "brand" ? brandLogo() : req.query.which === "custom" ? await uploadedLogo() : await currentLogoImage();
+  if (!logo) {
+    res.status(204).end();
+    return;
+  }
+  res.setHeader("Content-Type", logo.mime);
+  res.setHeader("Cache-Control", "private, no-store");
+  res.status(200).end(Buffer.from(logo.bytes));
+});
+/**
+ * Uploads a logo: the raw image as the body, Content-Type image/png or image/jpeg (sent raw so the
+ * JSON body limit doesn't apply). It replaces any earlier upload and switches the papers to it.
+ */
+adminInvoicesRouter.put(
+  "/invoice-settings/logo",
+  can("invoices.manage"),
+  express.raw({ type: ["image/png", "image/jpeg"], limit: LOGO_MAX_BYTES + 1024 }),
+  async (req: Request, res: Response) => {
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    await saveCustomLogo(body, req.user!.id);
+    const settings = await getInvoiceSettings();
+    await writeAuditLog(req.user!.id, "ADMIN_UPDATED_INVOICE_SETTINGS", "settings", settings.id, null, { fields: ["logo"], bytes: body.length });
+    ok(res, { ...settings, missing: missingSettings(settings), email_connected: await emailReady() });
+  }
+);
+/** Removes the uploaded logo; the papers go back to the brand logo (or stay without one). */
+adminInvoicesRouter.delete("/invoice-settings/logo", can("invoices.manage"), async (req: Request, res: Response) => {
+  await removeCustomLogo(req.user!.id);
+  const settings = await getInvoiceSettings();
+  await writeAuditLog(req.user!.id, "ADMIN_UPDATED_INVOICE_SETTINGS", "settings", settings.id, null, { fields: ["logo"], removed: true });
   ok(res, { ...settings, missing: missingSettings(settings), email_connected: await emailReady() });
 });
 /** A sample invoice with the saved template merged with unsaved edits from the editor. */

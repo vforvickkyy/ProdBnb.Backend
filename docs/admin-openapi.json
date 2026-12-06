@@ -6033,6 +6033,24 @@
           "auto_send": {
             "type": "boolean"
           },
+          "logo_mode": {
+            "type": "string",
+            "enum": [
+              "brand",
+              "custom",
+              "none"
+            ],
+            "description": "The logo on every paper: the brand wordmark, an uploaded image, or none"
+          },
+          "logo_mime": {
+            "type": "string",
+            "nullable": true,
+            "description": "image/png or image/jpeg when an image is uploaded"
+          },
+          "logo_updated_at": {
+            "type": "string",
+            "nullable": true
+          },
           "updated_at": {
             "type": "string"
           },
@@ -6070,6 +6088,9 @@
           "terms",
           "signatory",
           "auto_send",
+          "logo_mode",
+          "logo_mime",
+          "logo_updated_at",
           "updated_at",
           "missing",
           "email_connected"
@@ -21979,6 +22000,14 @@
                   },
                   "auto_send": {
                     "type": "boolean"
+                  },
+                  "logo_mode": {
+                    "type": "string",
+                    "enum": [
+                      "brand",
+                      "custom",
+                      "none"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -21986,6 +22015,167 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InvoiceSettings"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/invoice-settings/logo": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Invoices"
+        ],
+        "summary": "The logo printed on the papers now, as an image; 204 when the logo is turned off. ?which=brand or custom gives that logo whether or not it is in use (payments.view)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "current",
+                "brand",
+                "custom"
+              ]
+            },
+            "required": false,
+            "name": "which",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PNG or JPEG image",
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No logo"
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Admin",
+          "Invoices"
+        ],
+        "summary": "Upload a logo (raw PNG or JPEG body, at most 1 MB); the papers switch to it (invoices.manage). Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/InvoiceSettings"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin",
+          "Invoices"
+        ],
+        "summary": "Remove the uploaded logo; the papers go back to the brand logo (invoices.manage). Audited",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -22140,6 +22330,14 @@
                   },
                   "auto_send": {
                     "type": "boolean"
+                  },
+                  "logo_mode": {
+                    "type": "string",
+                    "enum": [
+                      "brand",
+                      "custom",
+                      "none"
+                    ]
                   }
                 },
                 "additionalProperties": false

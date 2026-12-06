@@ -1,4 +1,5 @@
 import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
+import type { PdfLogo } from "./logo";
 
 /**
  * Invoice and receipt PDFs, drawn with pdf-lib's built-in Helvetica (pure JavaScript, nothing read
@@ -24,6 +25,26 @@ export interface PdfDocInput {
   terms?: string | null;
   footer: string;
   signatory?: string | null;
+  /** Printed top left above the company details; null prints the company name as text instead. */
+  logo?: PdfLogo | null;
+}
+
+/**
+ * Draws a logo with its top-left corner at (x, top), scaled to fit maxW x maxH without stretching.
+ * Returns the height used, or 0 when the image can't be read (the caller then prints text).
+ */
+export async function drawLogo(doc: PDFDocument, page: PDFPage, logo: PdfLogo, x: number, top: number, maxW: number, maxH: number): Promise<number> {
+  try {
+    const img = logo.mime === "image/png" ? await doc.embedPng(logo.bytes) : await doc.embedJpg(logo.bytes);
+    const scale = Math.min(maxW / img.width, maxH / img.height);
+    const w = img.width * scale;
+    const h = img.height * scale;
+    page.drawImage(img, { x, y: top - h, width: w, height: h });
+    return h;
+  } catch (error) {
+    console.error("Logo not drawn on the PDF:", error);
+    return 0;
+  }
 }
 
 const WIN_ANSI_EXTRA = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ";
@@ -154,10 +175,18 @@ export async function renderPdf(input: PdfDocInput): Promise<Uint8Array> {
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const w = new Writer(doc, font, bold);
 
-  // Header: seller (left), title + number + date (right).
-  w.text(input.seller.name, w.left, w.y, 16, { bold: true });
+  // Header: logo or seller name, then the seller's details (left); title + number + date (right).
+  const logoH = input.logo ? await drawLogo(doc, w.page, input.logo, w.left, w.y + 12, 140, 34) : 0;
+  let ly: number;
+  if (logoH) {
+    ly = w.y + 12 - logoH - 18;
+    w.text(input.seller.name, w.left, ly, 11, { bold: true });
+    ly -= 14;
+  } else {
+    w.text(input.seller.name, w.left, w.y, 16, { bold: true });
+    ly = w.y - 16;
+  }
   w.text(input.title, w.right, w.y, 16, { bold: true, align: "right" });
-  let ly = w.y - 16;
   for (const l of input.seller.lines) {
     for (const part of w.wrap(l, 9, 280)) {
       w.text(part, w.left, ly, 9, { color: MUTED });

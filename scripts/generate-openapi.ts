@@ -2884,6 +2884,9 @@ const invoiceSettingsOutSchema = z
     terms: z.string().nullable(),
     signatory: z.string().nullable(),
     auto_send: z.boolean(),
+    logo_mode: z.enum(["brand", "custom", "none"]).openapi({ description: "The logo on every paper: the brand wordmark, an uploaded image, or none" }),
+    logo_mime: z.string().nullable().openapi({ description: "image/png or image/jpeg when an image is uploaded" }),
+    logo_updated_at: z.string().nullable(),
     updated_at: z.string(),
     missing: z.array(z.string()).openapi({ description: "What's still needed before invoices can be issued" }),
     email_connected: z.boolean(),
@@ -2999,6 +3002,32 @@ registry.registerPath({
   summary: "Update the invoice template (invoices.manage). Audited; issued invoices keep their details",
   security,
   request: { body: jsonBody(invoiceSettingsSchema) },
+  responses: { "200": okResponse(invoiceSettingsOutSchema), ...errorResponses },
+});
+registry.registerPath({
+  method: "get",
+  path: "/invoice-settings/logo",
+  tags: ["Admin", "Invoices"],
+  summary: "The logo printed on the papers now, as an image; 204 when the logo is turned off. ?which=brand or custom gives that logo whether or not it is in use (payments.view)",
+  security,
+  request: { query: z.object({ which: z.enum(["current", "brand", "custom"]).optional() }) },
+  responses: { "200": { description: "PNG or JPEG image", content: { "image/png": { schema: { type: "string", format: "binary" } } } }, "204": { description: "No logo" }, ...errorResponses },
+});
+registry.registerPath({
+  method: "put",
+  path: "/invoice-settings/logo",
+  tags: ["Admin", "Invoices"],
+  summary: "Upload a logo (raw PNG or JPEG body, at most 1 MB); the papers switch to it (invoices.manage). Audited",
+  security,
+  request: { body: { content: { "image/png": { schema: { type: "string", format: "binary" } }, "image/jpeg": { schema: { type: "string", format: "binary" } } } } },
+  responses: { "200": okResponse(invoiceSettingsOutSchema), ...errorResponses },
+});
+registry.registerPath({
+  method: "delete",
+  path: "/invoice-settings/logo",
+  tags: ["Admin", "Invoices"],
+  summary: "Remove the uploaded logo; the papers go back to the brand logo (invoices.manage). Audited",
+  security,
   responses: { "200": okResponse(invoiceSettingsOutSchema), ...errorResponses },
 });
 registry.registerPath({

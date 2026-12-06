@@ -71,6 +71,7 @@ const settingsFields = z
     terms: text(2000),
     signatory: text(120),
     auto_send: z.boolean().optional(),
+    logo_mode: z.enum(["brand", "custom", "none"]).optional(),
   })
   .strict();
 

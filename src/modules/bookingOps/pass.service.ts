@@ -5,7 +5,8 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from ".
 import { codeCore, parseBookingLookup } from "../../lib/bookingCode";
 import { adminClient } from "../../lib/supabase";
 import { BookingContext, loadBooking } from "../email/context";
-import { inr, pdfSafe } from "../invoices/pdf";
+import { drawLogo, inr, pdfSafe } from "../invoices/pdf";
+import { paperLogo } from "../invoices/logo";
 import { ActorRole, logBookingEvent } from "./events";
 
 /**
@@ -283,11 +284,15 @@ async function renderPassPdf(ctx: BookingContext, row: BookingRefRow, audience: 
 
   const text = (p: PDFPage, s: string, x: number, yy: number, size: number, f = font, color = INK) => p.drawText(pdfSafe(s), { x, y: yy, size, font: f, color });
 
-  // Header
-  text(page, env.BRAND_NAME.toUpperCase(), M, y - 4, 12, bold, BRAND);
+  // Header: the logo (or the brand name when the logo is off) and what this paper is.
+  const logo = await paperLogo();
+  const logoH = logo ? await drawLogo(doc, page, logo, M, y + 8, 130, 34) : 0;
+  if (!logoH) text(page, env.BRAND_NAME.toUpperCase(), M, y - 4, 12, bold, BRAND);
   const kind = audience === "host" ? "BOOKING SHEET" : "BOOKING PASS";
-  text(page, kind, 595 - M - bold.widthOfTextAtSize(kind, 10), y - 4, 10, bold, MUTED);
-  y -= 34;
+  // Vertically centred on the logo; on the brand-name baseline without one.
+  const kindY = logoH ? y + 8 - logoH / 2 - 3.5 : y - 4;
+  text(page, kind, 595 - M - bold.widthOfTextAtSize(kind, 10), kindY, 10, bold, MUTED);
+  y -= logoH ? logoH + 16 : 34;
   page.drawLine({ start: { x: M, y }, end: { x: 595 - M, y }, thickness: 1, color: LINE });
   y -= 36;
 

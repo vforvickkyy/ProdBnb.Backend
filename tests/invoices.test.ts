@@ -301,4 +301,57 @@ describe("invoices and receipts", () => {
     expect(notes![0].number).toMatch(/^CN\/\d{2}-\d{2}\/\d{4}$/);
     expect(mock.sent.some((m) => m.subject === `Credit note ${notes![0].number}`)).toBe(true);
   });
+
+  it("prints the brand logo by default, takes an uploaded PNG, turns it off, and removes the upload", async () => {
+    const { clearLogoCache } = await import("../src/modules/invoices/logo");
+    const { DEFAULT_LOGO_PNG_BASE64 } = await import("../src/modules/invoices/defaultLogo");
+    const png = Buffer.from(DEFAULT_LOGO_PNG_BASE64, "base64");
+    const previewSize = async (body: object) => {
+      const r = await request(app).post("/v1/admin/invoice-settings/preview").set(auth(finance)).send(body).buffer(true).parse((res, cb) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => cb(null, Buffer.concat(chunks)));
+      });
+      expect(r.status).toBe(200);
+      return (r.body as Buffer).length;
+    };
+
+    const start = await request(app).get("/v1/admin/invoice-settings").set(auth(finance));
+    expect(start.body.data).toMatchObject({ logo_mode: "brand", logo_mime: null });
+    const brand = await request(app).get("/v1/admin/invoice-settings/logo").set(auth(support));
+    expect(brand.status).toBe(200);
+    expect(brand.headers["content-type"]).toBe("image/png");
+    // The logo image makes the PDF much bigger than the text-only one.
+    expect((await previewSize({})) - (await previewSize({ logo_mode: "none" }))).toBeGreaterThan(20_000);
+
+    // "custom" needs an upload first; uploads must really be PNG/JPEG and are for invoices.manage only.
+    expect((await request(app).patch("/v1/admin/invoice-settings").set(auth(finance)).send({ logo_mode: "custom" })).status).toBe(400);
+    expect((await request(app).put("/v1/admin/invoice-settings/logo").set(auth(support)).set("Content-Type", "image/png").send(png)).status).toBe(403);
+    const fake = await request(app).put("/v1/admin/invoice-settings/logo").set(auth(finance)).set("Content-Type", "image/png").send(Buffer.from("<svg></svg>"));
+    expect(fake.status).toBe(400);
+    const tooBig = await request(app).put("/v1/admin/invoice-settings/logo").set(auth(finance)).set("Content-Type", "image/png").send(Buffer.alloc(1024 * 1024 + 2048, 1));
+    expect(tooBig.status).toBe(413);
+
+    const up = await request(app).put("/v1/admin/invoice-settings/logo").set(auth(finance)).set("Content-Type", "image/png").send(png);
+    expect(up.status, JSON.stringify(up.body)).toBe(200);
+    expect(up.body.data).toMatchObject({ logo_mode: "custom", logo_mime: "image/png" });
+    const custom = await request(app).get("/v1/admin/invoice-settings/logo?which=custom").set(auth(finance));
+    expect(custom.status).toBe(200);
+
+    // Turned off: nothing to show, and the receipt PDF still renders (company name in its place).
+    const off = await request(app).patch("/v1/admin/invoice-settings").set(auth(finance)).send({ logo_mode: "none" });
+    expect(off.body.data.logo_mode).toBe("none");
+    clearLogoCache();
+    expect((await request(app).get("/v1/admin/invoice-settings/logo").set(auth(finance))).status).toBe(204);
+    const receipts = await request(app).get("/v1/admin/receipts").set(auth(finance));
+    const row = receipts.body.data[0];
+    expect((await request(app).get(`/v1/admin/receipts/${row.payment_id}/pdf`).set(auth(finance))).status).toBe(200);
+
+    // Removing the upload keeps "none"; back on "custom" is refused until another upload.
+    const removed = await request(app).delete("/v1/admin/invoice-settings/logo").set(auth(finance));
+    expect(removed.body.data).toMatchObject({ logo_mode: "none", logo_mime: null });
+    expect((await request(app).get("/v1/admin/invoice-settings/logo?which=custom").set(auth(finance))).status).toBe(204);
+    expect((await request(app).patch("/v1/admin/invoice-settings").set(auth(finance)).send({ logo_mode: "custom" })).status).toBe(400);
+    expect((await request(app).patch("/v1/admin/invoice-settings").set(auth(finance)).send({ logo_mode: "brand" })).body.data.logo_mode).toBe("brand");
+  });
 });

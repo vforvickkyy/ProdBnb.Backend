@@ -4,6 +4,7 @@ import { adminClient } from "../../lib/supabase";
 import { sendEmail } from "../outreach/email";
 import { smtpCredentials } from "../outreach/channels.service";
 import { amountInWords, renderPdf, type PdfDocInput } from "./pdf";
+import { clearLogoCache, logoFromRow, paperLogo, type LogoMode } from "./logo";
 import { financialYear, nextDocumentNumber } from "../numbering/numbering.service";
 export { financialYear } from "../numbering/numbering.service";
 
@@ -35,11 +36,15 @@ export interface InvoiceSettings {
   terms: string | null;
   signatory: string | null;
   auto_send: boolean;
+  /** The logo on the papers: the brand wordmark, an uploaded image, or none (see ./logo). */
+  logo_mode: LogoMode;
+  logo_mime: string | null;
+  logo_updated_at: string | null;
   updated_at: string;
 }
 
 const SETTINGS_COLUMNS = `id, legal_name, trade_name, gstin, pan, address_line1, address_line2, city, state, state_code, postal_code, country,
-  email, phone, website, number_prefix, sac_code, tax_label, notes, terms, signatory, auto_send, updated_at`;
+  email, phone, website, number_prefix, sac_code, tax_label, notes, terms, signatory, auto_send, logo_mode, logo_mime, logo_updated_at, updated_at`;
 
 export async function getInvoiceSettings(): Promise<InvoiceSettings> {
   const { data, error } = await adminClient.from("invoice_settings").select(SETTINGS_COLUMNS).eq("singleton", true).maybeSingle();
@@ -60,11 +65,16 @@ export function missingSettings(s: InvoiceSettings): string[] {
 
 export async function updateInvoiceSettings(patch: Partial<Omit<InvoiceSettings, "id" | "updated_at">>, adminId: string): Promise<InvoiceSettings> {
   const current = await getInvoiceSettings();
+  if (patch.logo_mode === "custom" && current.logo_mode !== "custom") {
+    const { data } = await adminClient.from("invoice_settings").select("logo_image").eq("id", current.id).maybeSingle();
+    if (!(data as { logo_image?: string | null } | null)?.logo_image) throw new ValidationError("Upload a logo first.");
+  }
   const { error } = await adminClient.from("invoice_settings").update({ ...patch, updated_by: adminId }).eq("id", current.id);
   if (error) {
     if (error.code === "23514") throw new ValidationError("Some details aren't valid. Check the GSTIN, PAN, state code and SAC code.");
     throw error;
   }
+  if (patch.logo_mode) clearLogoCache();
   return getInvoiceSettings();
 }
 
@@ -388,7 +398,7 @@ export function invoicePdfInput(inv: Invoice, settings: Pick<InvoiceSettings, "n
 }
 
 export async function invoicePdf(inv: Invoice): Promise<Uint8Array> {
-  return renderPdf(invoicePdfInput(inv, await getInvoiceSettings()));
+  return renderPdf({ ...invoicePdfInput(inv, await getInvoiceSettings()), logo: await paperLogo() });
 }
 
 /** A made-up invoice with the given template, for the template editor's preview. */
@@ -422,7 +432,10 @@ export async function previewPdf(settings: InvoiceSettings): Promise<Uint8Array>
     send_count: 0,
     last_error: null,
   };
-  return renderPdf(invoicePdfInput(sample, settings));
+  // The draft's logo choice, with the uploaded image if it picks "custom".
+  const { data: img } = await adminClient.from("invoice_settings").select("logo_image, logo_mime").eq("singleton", true).maybeSingle();
+  const logo = logoFromRow({ logo_mode: settings.logo_mode, ...((img as { logo_image: string | null; logo_mime: string | null } | null) ?? { logo_image: null, logo_mime: null }) });
+  return renderPdf({ ...invoicePdfInput(sample, settings), logo });
 }
 
 // -- Sending -------------------------------------------------------------------------------------------
@@ -755,6 +768,7 @@ export async function receiptPdf(paymentId: string): Promise<{ pdf: Uint8Array; 
   const seller = receipt.seller.name ? receipt.seller : sellerFrom(settings);
   const d = receipt.details;
   const pdf = await renderPdf({
+    logo: await paperLogo(),
     title: "PAYMENT RECEIPT",
     number: receipt.number,
     date: fmtDate(receipt.issued_at),
@@ -906,6 +920,7 @@ export async function creditNotePdf(note: CreditNote): Promise<Uint8Array> {
     }
   }
   return renderPdf({
+    logo: await paperLogo(),
     title: "CREDIT NOTE",
     number: note.number,
     date: fmtDate(note.issued_at),
