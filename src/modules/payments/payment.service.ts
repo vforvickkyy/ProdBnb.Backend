@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "crypto";
-import { issueInvoiceForPayment } from "../invoices/invoices.service";
+import { getInvoiceSettings, issueCreditNotesForPayment, issueInvoiceForPayment, issueReceiptForPayment, sendCreditNote } from "../invoices/invoices.service";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { env } from "../../config/env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
@@ -316,9 +316,11 @@ async function applyPaymentStatusUpdate(
       if (hostId) {
         await notifyBookingRequestReceived(hostId, payment.booking_id);
       }
-      // The booker's tax invoice: issued once per paid booking and emailed if email is set up.
-      // Never allowed to fail the payment -- anything missed shows up in the admin's
-      // "waiting for an invoice" count and can be issued from there.
+      // The booker's papers. A numbered receipt for the money, always; the tax invoice only once the
+      // booking is also confirmed (an instant booking is; a request waits for the host). Never
+      // allowed to fail the payment -- anything missed shows up in the admin's "waiting for an
+      // invoice" count and can be issued from there.
+      await issueReceiptForPayment(payment.id).catch((error) => console.error(`Receipt for payment ${payment.id} not issued:`, error));
       await issueInvoiceForPayment(payment.id).catch((error) => console.error(`Invoice for payment ${payment.id} not issued:`, error));
     }
   }
@@ -642,6 +644,21 @@ async function recomputePaymentRefundStatus(paymentId: string): Promise<void> {
   }
 
   const totalRefunded = (refunds ?? []).reduce((sum, r) => sum + r.amount_minor_units, 0);
+
+  // A refund on an invoiced booking gets a credit note (one per refund), emailed when invoices are.
+  if (totalRefunded > 0) {
+    try {
+      const before = new Set(((await adminClient.from("credit_notes").select("id").eq("booking_id", payment.booking_id)).data ?? []).map((n: { id: string }) => n.id));
+      const notes = await issueCreditNotesForPayment(paymentId);
+      if ((await getInvoiceSettings()).auto_send) {
+        for (const note of notes.filter((n) => !before.has(n.id))) {
+          await sendCreditNote(note.id, {}).catch((error) => console.error(`Credit note ${note.number} not emailed:`, error));
+        }
+      }
+    } catch (error) {
+      console.error(`Credit note for payment ${paymentId} not issued:`, error);
+    }
+  }
   const newStatus = totalRefunded <= 0 ? "success" : totalRefunded >= payment.amount_minor_units ? "refunded" : "partially_refunded";
 
   if (newStatus !== payment.status) {

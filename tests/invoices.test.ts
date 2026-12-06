@@ -102,13 +102,13 @@ describe("invoices and receipts", () => {
     await adminClient.from("user_roles").insert({ user_id: user.id, role: "admin" });
     await adminClient.from("admin_team_members").update({ team_role: teamRole }).eq("user_id", user.id);
   }
-  async function paidBooking(): Promise<{ id: string; paymentId: string; total: number }> {
+  async function paidBooking(loc?: string): Promise<{ id: string; paymentId: string; total: number }> {
     const day = mondayFromNow(3 + Math.floor(slot / 7));
     const hour = 8 + 2 * (slot++ % 7);
     const res = await request(app)
       .post("/v1/bookings")
       .set(auth(booker))
-      .send({ location_id: locationId, start_at: `${day}T${String(hour).padStart(2, "0")}:00:00Z`, end_at: `${day}T${String(hour + 1).padStart(2, "0")}:00:00Z` });
+      .send({ location_id: loc ?? locationId, start_at: `${day}T${String(hour).padStart(2, "0")}:00:00Z`, end_at: `${day}T${String(hour + 1).padStart(2, "0")}:00:00Z` });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     const id = res.body.data.id as string;
     const pay = await request(app).post(`/v1/bookings/${id}/payment`).set(auth(booker)).send({ customer_phone: "9876543210" });
@@ -133,7 +133,8 @@ describe("invoices and receipts", () => {
     locationId = loc.body.data.id;
     await request(app).post(`/v1/locations/${locationId}/availability/rules`).set(auth(host)).send({ day_of_week: "monday", start_time: "06:00", end_time: "23:00" });
     await request(app).post(`/v1/locations/${locationId}/pricing`).set(auth(host)).send({ booking_type: "hourly", amount_minor_units: 100000 });
-    await adminClient.from("locations").update({ status: "published" }).eq("id", locationId);
+    // Instant booking: confirmed on creation, so the invoice is due as soon as it's paid.
+    await adminClient.from("locations").update({ status: "published", instant_booking_enabled: true }).eq("id", locationId);
   });
 
   beforeEach(() => {
@@ -261,13 +262,43 @@ describe("invoices and receipts", () => {
     expect(row).toMatchObject({ status: "success", invoice_number: expect.stringMatching(/^INV\//) });
     const pdf = await request(app).get(`/v1/admin/receipts/${row.payment_id}/pdf`).set(auth(support));
     expect(pdf.status).toBe(200);
-    expect(pdf.headers["content-disposition"]).toMatch(/RCPT-/);
+    expect(pdf.headers["content-disposition"]).toMatch(/RCPT-\d{2}-\d{2}-\d{4}/);
 
     expect((await request(app).post(`/v1/admin/receipts/${row.payment_id}/send`).set(auth(support)).send({})).status).toBe(403);
     const sent = await request(app).post(`/v1/admin/receipts/${row.payment_id}/send`).set(auth(finance)).send({});
     expect(sent.status, JSON.stringify(sent.body)).toBe(200);
-    expect(mock.sent.at(-1)).toMatchObject({ to: booker.email, subject: "Your payment receipt" });
+    expect(mock.sent.at(-1)).toMatchObject({ to: booker.email, subject: expect.stringMatching(/^Your payment receipt RCPT\//) });
     const again = await request(app).get("/v1/admin/receipts").set(auth(finance));
     expect(again.body.data.find((r: { payment_id: string }) => r.payment_id === row.payment_id).last_sent_at).not.toBeNull();
+  });
+
+  it("gives a request a numbered receipt on payment, the invoice when the host accepts, and a credit note on refund", async () => {
+    const loc = await request(app).post("/v1/locations").set(auth(host)).send({ title: "Request-only studio", city: "Pune", country: "India", timezone: "UTC" });
+    const requestLoc = loc.body.data.id as string;
+    await request(app).post(`/v1/locations/${requestLoc}/availability/rules`).set(auth(host)).send({ day_of_week: "monday", start_time: "06:00", end_time: "23:00" });
+    await request(app).post(`/v1/locations/${requestLoc}/pricing`).set(auth(host)).send({ booking_type: "hourly", amount_minor_units: 50000 });
+    await adminClient.from("locations").update({ status: "published", instant_booking_enabled: false }).eq("id", requestLoc);
+
+    const p = await paidBooking(requestLoc);
+    const { data: receipt } = await adminClient.from("receipts").select("*").eq("payment_id", p.paymentId).single();
+    expect(receipt).toMatchObject({ booking_id: p.id, amount_minor_units: p.total });
+    expect(receipt!.number).toMatch(/^RCPT\/\d{2}-\d{2}\/\d{4}$/);
+    // Paid but not yet accepted: an advance, so no tax invoice yet.
+    expect(await invoiceFor(p.id)).toBeNull();
+    const before = await request(app).get(`/v1/bookings/${p.id}`).set(auth(booker));
+    expect(before.body.data.booking_code).toMatch(/^HKB-[0-9A-Z]{7}$/);
+
+    expect((await request(app).post(`/v1/bookings/${p.id}/confirm`).set(auth(host))).status).toBe(200);
+    const inv = await invoiceFor(p.id);
+    expect(inv).toMatchObject({ total_minor_units: p.total });
+    expect(inv!.details.booking_ref).toBe(before.body.data.booking_code);
+
+    const refund = await request(app).post(`/v1/admin/payments/${p.paymentId}/refunds`).set(auth(finance)).send({ amount_minor_units: 20000, reason: "Shoot shortened" });
+    expect(refund.status, JSON.stringify(refund.body)).toBeLessThan(300);
+    const { data: notes } = await adminClient.from("credit_notes").select("*").eq("booking_id", p.id);
+    expect(notes).toHaveLength(1);
+    expect(notes![0]).toMatchObject({ invoice_id: inv!.id, amount_minor_units: 20000, reason: "Shoot shortened" });
+    expect(notes![0].number).toMatch(/^CN\/\d{2}-\d{2}\/\d{4}$/);
+    expect(mock.sent.some((m) => m.subject === `Credit note ${notes![0].number}`)).toBe(true);
   });
 });

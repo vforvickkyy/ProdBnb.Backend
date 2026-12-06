@@ -72,7 +72,7 @@ export async function loadBooking(bookingId: string): Promise<BookingContext | n
     .select(
       `id, status, pricing_status, booking_type, start_at, end_at, base_amount_minor_units, platform_fee_minor_units,
        tax_minor_units, discount_minor_units, total_amount_minor_units, currency, crew_size, shoot_type_id, shoot_type, project_name,
-       production_name, shoot_notes, cancellation_reason, cancelled_by, booker_id,
+       production_name, shoot_notes, cancellation_reason, cancelled_by, booker_id, booking_code,
        location:locations(id, title, city, area, address_line1, address_line2, timezone, host_id, instant_booking_enabled)`
     )
     .eq("id", bookingId)
@@ -90,7 +90,7 @@ export async function loadBooking(bookingId: string): Promise<BookingContext | n
   const [booker, host] = await Promise.all([personOf(row.booker_id as string), personOf(row.location.host_id)]);
   return {
     id: row.id as string,
-    ref: (row.id as string).slice(0, 8).toUpperCase(),
+    ref: (row.booking_code as string | null) ?? (row.id as string).slice(0, 8).toUpperCase(),
     status: row.status as string,
     pricing_status: (row.pricing_status as string | null) ?? null,
     booking_type: (row.booking_type as string | null) ?? null,

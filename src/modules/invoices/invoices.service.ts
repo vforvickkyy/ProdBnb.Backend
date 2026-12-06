@@ -4,6 +4,8 @@ import { adminClient } from "../../lib/supabase";
 import { sendEmail } from "../outreach/email";
 import { smtpCredentials } from "../outreach/channels.service";
 import { amountInWords, renderPdf, type PdfDocInput } from "./pdf";
+import { financialYear, nextDocumentNumber } from "../numbering/numbering.service";
+export { financialYear } from "../numbering/numbering.service";
 
 /**
  * Invoices: one tax invoice per paid booking, for the full amount the booker paid. See the
@@ -68,14 +70,7 @@ export async function updateInvoiceSettings(patch: Partial<Omit<InvoiceSettings,
 
 // -- Financial year and numbers --------------------------------------------------------------------
 
-/** Indian financial year (April–March) of an instant, as "26-27". */
-export function financialYear(at: Date): string {
-  const ist = new Date(at.getTime() + 330 * 60_000);
-  const y = ist.getUTCFullYear();
-  const start = ist.getUTCMonth() >= 3 ? y : y - 1;
-  return `${String(start % 100).padStart(2, "0")}-${String((start + 1) % 100).padStart(2, "0")}`;
-}
-
+/** The default pattern, for the template preview (Settings -> Numbering decides real numbers). */
 export function invoiceNumber(prefix: string, fy: string, seq: number): string {
   return `${prefix}/${fy}/${String(seq).padStart(4, "0")}`;
 }
@@ -168,6 +163,8 @@ interface PaidBooking {
   payment: { id: string; booking_id: string; status: string; amount_minor_units: number; currency: string; method: string | null; provider_order_id: string | null; updated_at: string; created_at: string };
   booking: {
     id: string;
+    booking_code: string;
+    status: string;
     booker_id: string;
     booking_type: string;
     start_at: string;
@@ -188,7 +185,7 @@ async function loadPaid(paymentId: string): Promise<PaidBooking | null> {
     .from("payments")
     .select(
       `id, booking_id, status, amount_minor_units, currency, method, provider_order_id, created_at, updated_at,
-       booking:bookings(id, booker_id, booking_type, start_at, end_at, base_amount_minor_units, platform_fee_minor_units, tax_minor_units,
+       booking:bookings(id, booking_code, status, booker_id, booking_type, start_at, end_at, base_amount_minor_units, platform_fee_minor_units, tax_minor_units,
          discount_minor_units, total_amount_minor_units, currency, coupon:coupons(code), location:locations(id, title, city, timezone))`
     )
     .eq("id", paymentId)
@@ -241,30 +238,56 @@ async function billedToFor(userId: string): Promise<Party> {
   };
 }
 
+/** Bookings that have been accepted: an invoice is due once they are paid too. */
+const INVOICEABLE = ["confirmed", "completed"];
+
 /**
- * Issues the invoice for a paid booking (once), then emails it if sending is on and email works.
- * Returns null when the template isn't complete yet: those bookings are listed as waiting and can
- * be issued in one go once it is. Never throws into the payment flow (callers guard it too).
+ * Issues the tax invoice for a booking (once), then emails it if sending is on and email works.
+ *
+ * A tax invoice is due when the booking is BOTH confirmed and paid, whichever comes last: an
+ * instant booking is confirmed first and paid after; a request is paid first (that money is an
+ * advance, covered by a receipt) and confirmed when the host accepts. A request the host never
+ * accepts gets a receipt and, on refund, no invoice at all.
+ *
+ * Returns null when nothing is due yet, or when the template isn't complete: those bookings are
+ * listed as waiting and can be issued in one go once it is. Never throws into the booking or
+ * payment flow (callers guard it too).
  */
+export async function issueInvoiceForBooking(bookingId: string, opts: { send?: boolean } = {}): Promise<Invoice | null> {
+  const existing = await adminClient.from("invoices").select(INVOICE_COLUMNS).eq("booking_id", bookingId).maybeSingle();
+  if (existing.data) return existing.data as Invoice;
+  const { data: pay } = await adminClient
+    .from("payments")
+    .select("id")
+    .eq("booking_id", bookingId)
+    .in("status", SETTLED)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (!pay) return null;
+  return issueInvoiceForPayment((pay as { id: string }).id, opts);
+}
+
+/** As issueInvoiceForBooking, starting from the payment. Nothing happens until the booking is accepted. */
 export async function issueInvoiceForPayment(paymentId: string, opts: { send?: boolean } = {}): Promise<Invoice | null> {
   const paid = await loadPaid(paymentId);
   if (!paid) return null;
   const existing = await adminClient.from("invoices").select(INVOICE_COLUMNS).eq("booking_id", paid.booking.id).maybeSingle();
   if (existing.data) return existing.data as Invoice;
+  if (!INVOICEABLE.includes(paid.booking.status)) return null;
 
   const settings = await getInvoiceSettings();
   if (missingSettings(settings).length) return null;
 
   const issuedAt = new Date();
-  const fy = financialYear(issuedAt);
-  const { data: seq, error: seqError } = await adminClient.rpc("next_invoice_number", { _fy: fy });
-  if (seqError) throw seqError;
+  const next = await nextDocumentNumber("invoice", issuedAt);
   const b = paid.booking;
   const taxable = b.base_amount_minor_units - b.discount_minor_units + b.platform_fee_minor_units;
   const row = {
-    number: invoiceNumber(settings.number_prefix, fy, seq as number),
-    fy,
-    sequence: seq as number,
+    number: next.number,
+    fy: financialYear(issuedAt),
+    period: next.period,
+    sequence: next.sequence,
     booking_id: b.id,
     payment_id: paid.payment.id,
     user_id: b.booker_id,
@@ -272,7 +295,7 @@ export async function issueInvoiceForPayment(paymentId: string, opts: { send?: b
     seller: sellerFrom(settings),
     billed_to: await billedToFor(b.booker_id),
     details: {
-      booking_ref: b.id.slice(0, 8).toUpperCase(),
+      booking_ref: b.booking_code,
       listing: b.location?.title ?? "Location booking",
       city: b.location?.city ?? null,
       booking_type: TYPE_LABEL[b.booking_type] ?? b.booking_type,
@@ -294,7 +317,7 @@ export async function issueInvoiceForPayment(paymentId: string, opts: { send?: b
   };
   const { data: inserted, error } = await adminClient.from("invoices").insert(row).select(INVOICE_COLUMNS).single();
   if (error) {
-    // Two settlement paths raced: the other one issued it.
+    // Two paths raced (payment settled as the host accepted): the other one issued it.
     if (error.code === "23505") return ((await adminClient.from("invoices").select(INVOICE_COLUMNS).eq("booking_id", b.id).single()).data as Invoice) ?? null;
     throw error;
   }
@@ -381,7 +404,7 @@ export async function previewPdf(settings: InvoiceSettings): Promise<Uint8Array>
     issued_at: now,
     seller: sellerFrom(settings),
     billed_to: { name: "Aditi Sharma", company: "Lantern Films Pvt Ltd", gstin: "27AABCL1234F1Z5", address: ["4th Floor, Kamala Mills", "Lower Parel, Mumbai, Maharashtra 400013", "India"], state: "Maharashtra", email: "aditi@example.com", phone: "+91 98765 43210" },
-    details: { booking_ref: "3F2A9C1B", listing: "Sunlit heritage bungalow", city: "Mumbai", booking_type: "Hourly", when: "21 Nov 2026, 10:00–14:00", payment_ref: "pb_3f2a9c1b", payment_method: "UPI", paid_at: now },
+    details: { booking_ref: "HKB-7Q4M9KX", listing: "Sunlit heritage bungalow", city: "Mumbai", booking_type: "Hourly", when: "21 Nov 2026, 10:00–14:00", payment_ref: "pb_3f2a9c1b", payment_method: "UPI", paid_at: now },
     currency: "INR",
     subtotal_minor_units: 600_000,
     discount_minor_units: 60_000,
@@ -518,10 +541,16 @@ export async function invoiceEvents(id: string) {
   return data ?? [];
 }
 
-/** Paid bookings that don't have an invoice yet (e.g. paid before the template was filled in). */
+/** Accepted, paid bookings that don't have an invoice yet (e.g. paid before the template was filled in). */
 async function paymentsWithoutInvoice(): Promise<string[]> {
   const [{ data: pays, error }, { data: invs, error: e2 }] = await Promise.all([
-    adminClient.from("payments").select("id, booking_id").in("status", SETTLED).order("created_at", { ascending: true }).limit(5000),
+    adminClient
+      .from("payments")
+      .select("id, booking_id, booking:bookings!inner(status)")
+      .in("status", SETTLED)
+      .in("booking.status", INVOICEABLE)
+      .order("created_at", { ascending: true })
+      .limit(5000),
     adminClient.from("invoices").select("booking_id").limit(20000),
   ]);
   if (error) throw error;
@@ -579,11 +608,13 @@ export async function myInvoice(userId: string, id: string): Promise<Invoice> {
   return invoice;
 }
 
-// -- Receipts (proof of payment, any settled payment) ----------------------------------------------------
+// -- Receipts (proof of payment, one numbered receipt per settled payment) -----------------------------
 
 export interface ReceiptRow {
   payment_id: string;
   booking_id: string;
+  receipt_number: string | null;
+  booking_code: string | null;
   amount_minor_units: number;
   refunded_minor_units: number;
   currency: string;
@@ -596,6 +627,72 @@ export interface ReceiptRow {
   last_sent_at: string | null;
 }
 
+export interface Receipt {
+  id: string;
+  number: string;
+  payment_id: string;
+  booking_id: string;
+  user_id: string | null;
+  issued_at: string;
+  amount_minor_units: number;
+  currency: string;
+  method: string | null;
+  seller: Party;
+  received_from: Party;
+  details: InvoiceDetails;
+}
+const RECEIPT_COLUMNS = "id, number, payment_id, booking_id, user_id, issued_at, amount_minor_units, currency, method, seller, received_from, details";
+
+/**
+ * The numbered receipt for a settled payment, issued the first time it's asked for (normally the
+ * moment the payment succeeds). A receipt needs no complete template: if the company details are
+ * still empty it shows the trade name the brand uses, and the invoice follows once they're filled in.
+ */
+export async function issueReceiptForPayment(paymentId: string): Promise<Receipt | null> {
+  const existing = await adminClient.from("receipts").select(RECEIPT_COLUMNS).eq("payment_id", paymentId).maybeSingle();
+  if (existing.data) return existing.data as Receipt;
+  const paid = await loadPaid(paymentId);
+  if (!paid) return null;
+  const settings = await getInvoiceSettings();
+  const b = paid.booking;
+  const paidAt = new Date(paid.payment.updated_at);
+  const next = await nextDocumentNumber("receipt", paidAt);
+  const method = paid.payment.method ? (METHOD_LABEL[paid.payment.method] ?? paid.payment.method) : null;
+  const { data, error } = await adminClient
+    .from("receipts")
+    .insert({
+      number: next.number,
+      period: next.period,
+      sequence: next.sequence,
+      payment_id: paid.payment.id,
+      booking_id: b.id,
+      user_id: b.booker_id,
+      issued_at: paidAt.toISOString(),
+      amount_minor_units: paid.payment.amount_minor_units,
+      currency: paid.payment.currency,
+      method,
+      seller: sellerFrom(settings),
+      received_from: await billedToFor(b.booker_id),
+      details: {
+        booking_ref: b.booking_code,
+        listing: b.location?.title ?? "Location booking",
+        city: b.location?.city ?? null,
+        booking_type: TYPE_LABEL[b.booking_type] ?? b.booking_type,
+        when: when(b.start_at, b.end_at, b.location?.timezone ?? "Asia/Kolkata"),
+        payment_ref: paid.payment.provider_order_id,
+        payment_method: method,
+        paid_at: paid.payment.updated_at,
+      } satisfies InvoiceDetails,
+    })
+    .select(RECEIPT_COLUMNS)
+    .single();
+  if (error) {
+    if (error.code === "23505") return ((await adminClient.from("receipts").select(RECEIPT_COLUMNS).eq("payment_id", paymentId).single()).data as Receipt) ?? null;
+    throw error;
+  }
+  return data as Receipt;
+}
+
 export async function listReceipts(q: { page: number; pageSize: number }): Promise<{ data: ReceiptRow[]; total: number }> {
   const from = (q.page - 1) * q.pageSize;
   const { data, error, count } = await adminClient
@@ -603,7 +700,8 @@ export async function listReceipts(q: { page: number; pageSize: number }): Promi
     .select(
       `id, booking_id, amount_minor_units, currency, status, method, updated_at,
        payment_refunds(amount_minor_units, status),
-       booking:bookings(booker:profiles!booker_id(id, first_name, last_name), location:locations(title)),
+       receipts(number),
+       booking:bookings(booking_code, booker:profiles!booker_id(id, first_name, last_name), location:locations(title)),
        invoice_events(kind, created_at)`,
       { count: "exact" }
     )
@@ -620,7 +718,8 @@ export async function listReceipts(q: { page: number; pageSize: number }): Promi
     method: string | null;
     updated_at: string;
     payment_refunds: { amount_minor_units: number; status: string }[] | null;
-    booking: { booker: ReceiptRow["booker"]; location: { title: string } | null } | null;
+    receipts: { number: string }[] | { number: string } | null;
+    booking: { booking_code: string; booker: ReceiptRow["booker"]; location: { title: string } | null } | null;
     invoice_events: { kind: string; created_at: string }[] | null;
   }[];
   const { data: invs } = await adminClient.from("invoices").select("booking_id, number").in("booking_id", rows.map((r) => r.booking_id));
@@ -630,6 +729,8 @@ export async function listReceipts(q: { page: number; pageSize: number }): Promi
     data: rows.map((r) => ({
       payment_id: r.id,
       booking_id: r.booking_id,
+      receipt_number: (Array.isArray(r.receipts) ? r.receipts[0]?.number : r.receipts?.number) ?? null,
+      booking_code: r.booking?.booking_code ?? null,
       amount_minor_units: r.amount_minor_units,
       refunded_minor_units: (r.payment_refunds ?? []).filter((x) => x.status === "success").reduce((s, x) => s + x.amount_minor_units, 0),
       currency: r.currency,
@@ -644,39 +745,40 @@ export async function listReceipts(q: { page: number; pageSize: number }): Promi
   };
 }
 
-export async function receiptPdf(paymentId: string): Promise<{ pdf: Uint8Array; to: string | null; name: string; filename: string }> {
-  const paid = await loadPaid(paymentId);
-  if (!paid) throw new NotFoundError("Payment not found.");
+export async function receiptPdf(paymentId: string): Promise<{ pdf: Uint8Array; to: string | null; name: string; filename: string; number: string }> {
+  const receipt = await issueReceiptForPayment(paymentId);
+  if (!receipt) throw new NotFoundError("Payment not found.");
   const settings = await getInvoiceSettings();
-  const billed = await billedToFor(paid.booking.booker_id);
-  const { data: refunds } = await adminClient.from("payment_refunds").select("amount_minor_units, status, created_at").eq("payment_id", paymentId);
+  const { data: refunds } = await adminClient.from("payment_refunds").select("amount_minor_units, status").eq("payment_id", paymentId);
   const refunded = ((refunds ?? []) as { amount_minor_units: number; status: string }[]).filter((r) => r.status === "success").reduce((s, r) => s + r.amount_minor_units, 0);
-  const { data: inv } = await adminClient.from("invoices").select("number").eq("booking_id", paid.booking.id).maybeSingle();
-  const b = paid.booking;
-  const ref = `RCPT-${paid.payment.id.slice(0, 8).toUpperCase()}`;
+  const { data: inv } = await adminClient.from("invoices").select("number").eq("booking_id", receipt.booking_id).maybeSingle();
+  const seller = receipt.seller.name ? receipt.seller : sellerFrom(settings);
+  const d = receipt.details;
   const pdf = await renderPdf({
     title: "PAYMENT RECEIPT",
-    number: ref,
-    date: fmtDate(paid.payment.updated_at),
-    seller: { name: sellerFrom(settings).name || "Receipt", lines: partyLines(sellerFrom(settings), "seller") },
-    billedTo: { name: billed.name, lines: partyLines(billed, "buyer") },
+    number: receipt.number,
+    date: fmtDate(receipt.issued_at),
+    seller: { name: seller.name || "Receipt", lines: partyLines(seller, "seller") },
+    billedTo: { name: receipt.received_from.name, lines: partyLines(receipt.received_from, "buyer") },
     details: [
-      ["Booking", b.id.slice(0, 8).toUpperCase()],
-      ["Location", placeLabel(b.location?.title, b.location?.city)],
-      ["When", when(b.start_at, b.end_at, b.location?.timezone ?? "Asia/Kolkata")],
-      ["Method", paid.payment.method ? (METHOD_LABEL[paid.payment.method] ?? paid.payment.method) : "Online"],
-      ...(paid.payment.provider_order_id ? ([["Payment ref", paid.payment.provider_order_id]] as [string, string][]) : []),
+      ["Booking", d.booking_ref],
+      ["Location", placeLabel(d.listing, d.city)],
+      ["When", d.when],
+      ["Method", d.payment_method ?? "Online"],
+      ...(d.payment_ref ? ([["Payment ref", d.payment_ref]] as [string, string][]) : []),
       ...(inv ? ([["Invoice", (inv as { number: string }).number]] as [string, string][]) : []),
     ],
-    lines: [{ description: `Payment received for booking ${b.id.slice(0, 8).toUpperCase()}`, amount: paid.payment.amount_minor_units }],
+    lines: [{ description: `Payment received for booking ${d.booking_ref}`, amount: receipt.amount_minor_units }],
     totals: [
-      { label: "Paid", amount: paid.payment.amount_minor_units },
-      ...(refunded ? [{ label: "Refunded", amount: refunded, negative: true }, { label: "Net paid (INR)", amount: paid.payment.amount_minor_units - refunded, strong: true }] : [{ label: "Total paid (INR)", amount: paid.payment.amount_minor_units, strong: true }]),
+      { label: "Paid", amount: receipt.amount_minor_units },
+      ...(refunded
+        ? [{ label: "Refunded", amount: refunded, negative: true }, { label: "Net paid (INR)", amount: receipt.amount_minor_units - refunded, strong: true }]
+        : [{ label: "Total paid (INR)", amount: receipt.amount_minor_units, strong: true }]),
     ],
-    amountInWords: amountInWords(paid.payment.amount_minor_units - refunded),
-    footer: `${ref} · This receipt confirms the payment above. The tax invoice is issued separately.`,
+    amountInWords: amountInWords(receipt.amount_minor_units - refunded),
+    footer: `${receipt.number} · This receipt confirms the payment above. The tax invoice is issued once the booking is confirmed.`,
   });
-  return { pdf, to: billed.email ?? null, name: billed.name, filename: `${ref}.pdf` };
+  return { pdf, to: receipt.received_from.email ?? null, name: receipt.received_from.name, filename: `${receipt.number.replace(/\//g, "-")}.pdf`, number: receipt.number };
 }
 
 export async function sendReceipt(paymentId: string, opts: { to?: string | null; actorId: string }): Promise<{ to: string }> {
@@ -686,10 +788,224 @@ export async function sendReceipt(paymentId: string, opts: { to?: string | null;
   if (!to) throw new ValidationError("This booker has no email address. Enter one to send it to.");
   await sendEmail({
     to,
-    subject: "Your payment receipt",
+    subject: `Your payment receipt ${r.number}`,
     ...receiptEmail(r.name),
     attachments: [{ filename: r.filename, content: Buffer.from(r.pdf), contentType: "application/pdf" }],
   });
   await adminClient.from("invoice_events").insert({ payment_id: paymentId, kind: "receipt_sent", to_email: to, actor_id: opts.actorId });
   return { to };
+}
+
+// -- Credit notes (a refund on an invoiced booking) -------------------------------------------------------
+
+export interface CreditNote {
+  id: string;
+  number: string;
+  invoice_id: string;
+  booking_id: string;
+  refund_id: string | null;
+  user_id: string | null;
+  issued_at: string;
+  amount_minor_units: number;
+  taxable_minor_units: number;
+  tax_minor_units: number;
+  currency: string;
+  reason: string | null;
+  seller: Party;
+  billed_to: Party;
+  details: InvoiceDetails & { invoice_number: string; invoice_date: string; tax_rate_bps: number | null; tax_label: string; sac_code: string | null };
+}
+const CREDIT_NOTE_COLUMNS =
+  "id, number, invoice_id, booking_id, refund_id, user_id, issued_at, amount_minor_units, taxable_minor_units, tax_minor_units, currency, reason, seller, billed_to, details";
+
+/**
+ * Credit notes for every successful refund on a payment whose booking has a tax invoice (one per
+ * refund, never twice). The refund is split into taxable value and tax in the same proportion as the
+ * invoice. Refunds of a booking that was never invoiced (a request the host didn't accept) need none.
+ */
+export async function issueCreditNotesForPayment(paymentId: string): Promise<CreditNote[]> {
+  const { data: pay } = await adminClient.from("payments").select("id, booking_id").eq("id", paymentId).maybeSingle();
+  if (!pay) return [];
+  const { data: inv } = await adminClient.from("invoices").select(INVOICE_COLUMNS).eq("booking_id", (pay as { booking_id: string }).booking_id).maybeSingle();
+  if (!inv) return [];
+  const invoice = inv as Invoice;
+  const { data: refunds } = await adminClient
+    .from("payment_refunds")
+    .select("id, amount_minor_units, reason, updated_at, status")
+    .eq("payment_id", paymentId)
+    .eq("status", "success")
+    .order("created_at");
+  const out: CreditNote[] = [];
+  for (const r of (refunds ?? []) as { id: string; amount_minor_units: number; reason: string | null; updated_at: string }[]) {
+    const have = await adminClient.from("credit_notes").select(CREDIT_NOTE_COLUMNS).eq("refund_id", r.id).maybeSingle();
+    if (have.data) {
+      out.push(have.data as CreditNote);
+      continue;
+    }
+    const issuedAt = new Date();
+    const next = await nextDocumentNumber("credit_note", issuedAt);
+    const share = invoice.total_minor_units > 0 ? r.amount_minor_units / invoice.total_minor_units : 0;
+    const tax = Math.round(invoice.tax_minor_units * share);
+    const { data, error } = await adminClient
+      .from("credit_notes")
+      .insert({
+        number: next.number,
+        period: next.period,
+        sequence: next.sequence,
+        invoice_id: invoice.id,
+        booking_id: invoice.booking_id,
+        refund_id: r.id,
+        user_id: invoice.user_id,
+        issued_at: issuedAt.toISOString(),
+        amount_minor_units: r.amount_minor_units,
+        taxable_minor_units: r.amount_minor_units - tax,
+        tax_minor_units: tax,
+        currency: invoice.currency,
+        reason: r.reason,
+        seller: invoice.seller,
+        billed_to: invoice.billed_to,
+        details: {
+          ...invoice.details,
+          invoice_number: invoice.number,
+          invoice_date: invoice.issued_at,
+          tax_rate_bps: invoice.tax_rate_bps,
+          tax_label: invoice.tax_label,
+          sac_code: invoice.sac_code,
+        },
+      })
+      .select(CREDIT_NOTE_COLUMNS)
+      .single();
+    if (error) {
+      if (error.code === "23505") continue;
+      throw error;
+    }
+    out.push(data as CreditNote);
+  }
+  return out;
+}
+
+export async function getCreditNote(id: string): Promise<CreditNote> {
+  const { data, error } = await adminClient.from("credit_notes").select(CREDIT_NOTE_COLUMNS).eq("id", id).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new NotFoundError("Credit note not found.");
+  return data as CreditNote;
+}
+
+export async function creditNotePdf(note: CreditNote): Promise<Uint8Array> {
+  const settings = await getInvoiceSettings();
+  const d = note.details;
+  const intraState = Boolean(note.seller.state && note.billed_to.state && note.seller.state.trim().toLowerCase() === note.billed_to.state.trim().toLowerCase());
+  const rate = d.tax_rate_bps ? d.tax_rate_bps / 100 : null;
+  const taxLines: PdfDocInput["totals"] = [];
+  if (note.tax_minor_units > 0) {
+    if (intraState) {
+      const cgst = Math.round(note.tax_minor_units / 2);
+      taxLines.push({ label: `CGST${rate ? ` @ ${rate / 2}%` : ""}`, amount: cgst }, { label: `SGST${rate ? ` @ ${rate / 2}%` : ""}`, amount: note.tax_minor_units - cgst });
+    } else {
+      taxLines.push({ label: `${d.tax_label === "GST" ? "IGST" : d.tax_label}${rate ? ` @ ${rate}%` : ""}`, amount: note.tax_minor_units });
+    }
+  }
+  return renderPdf({
+    title: "CREDIT NOTE",
+    number: note.number,
+    date: fmtDate(note.issued_at),
+    seller: { name: note.seller.name, lines: partyLines(note.seller, "seller") },
+    billedTo: { name: note.billed_to.name, lines: partyLines(note.billed_to, "buyer") },
+    details: [
+      ["Against invoice", `${d.invoice_number} (${fmtDate(d.invoice_date)})`],
+      ["Booking", d.booking_ref],
+      ["Location", placeLabel(d.listing, d.city)],
+      ["When", d.when],
+      ...(note.reason ? ([["Reason", note.reason]] as [string, string][]) : []),
+    ],
+    lines: [{ description: `Refund for booking ${d.booking_ref}`, sac: d.sac_code, amount: note.taxable_minor_units }],
+    totals: [{ label: "Taxable value", amount: note.taxable_minor_units }, ...taxLines, { label: "Total credited (INR)", amount: note.amount_minor_units, strong: true }],
+    amountInWords: amountInWords(note.amount_minor_units),
+    signatory: settings.signatory,
+    footer: `${note.number} · Credit note against invoice ${d.invoice_number}. This is a computer-generated document.`,
+  });
+}
+
+export async function sendCreditNote(id: string, opts: { to?: string | null; actorId?: string }): Promise<{ to: string }> {
+  if (!(await emailReady())) throw new ValidationError("Email isn't connected. Connect an SMTP server under Messaging → Email first.");
+  const note = await getCreditNote(id);
+  const to = opts.to?.trim() || note.billed_to.email;
+  if (!to) throw new ValidationError("This booker has no email address. Enter one to send it to.");
+  const e = renderLayout({
+    subject: `Credit note ${note.number}`,
+    preheader: "Your credit note for the refund is attached.",
+    blocks: [
+      { kind: "heading", text: "Your credit note" },
+      { kind: "text", text: `Hi ${note.billed_to.name.split(" ")[0] || "there"}, here is the credit note for your refund on booking ${note.details.booking_ref}. It is attached as a PDF.` },
+      { kind: "details", rows: [["Credit note", note.number], ["Against invoice", note.details.invoice_number], ["Amount", `INR ${(note.amount_minor_units / 100).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`]] },
+    ],
+  });
+  await sendEmail({
+    to,
+    subject: `Credit note ${note.number}`,
+    html: e.html,
+    text: e.text,
+    attachments: [{ filename: `${note.number.replace(/\//g, "-")}.pdf`, content: Buffer.from(await creditNotePdf(note)), contentType: "application/pdf" }],
+  });
+  return { to };
+}
+
+// -- Everything for one booking (admin page and the booker's booking page) ----------------------------------
+
+export interface BookingPapers {
+  invoice: Pick<Invoice, "id" | "number" | "issued_at" | "total_minor_units" | "currency" | "delivery_status" | "sent_at" | "sent_to"> | null;
+  receipts: Pick<Receipt, "id" | "number" | "payment_id" | "issued_at" | "amount_minor_units" | "currency" | "method">[];
+  credit_notes: Pick<CreditNote, "id" | "number" | "issued_at" | "amount_minor_units" | "currency" | "reason">[];
+  /** Why there's no invoice yet, in plain words (null when there is one). */
+  invoice_pending_reason: string | null;
+}
+
+export async function bookingPapers(bookingId: string): Promise<BookingPapers> {
+  const [{ data: inv }, { data: rec }, { data: cn }, { data: booking }, { data: pays }] = await Promise.all([
+    adminClient.from("invoices").select("id, number, issued_at, total_minor_units, currency, delivery_status, sent_at, sent_to").eq("booking_id", bookingId).maybeSingle(),
+    adminClient.from("receipts").select("id, number, payment_id, issued_at, amount_minor_units, currency, method").eq("booking_id", bookingId).order("issued_at"),
+    adminClient.from("credit_notes").select("id, number, issued_at, amount_minor_units, currency, reason").eq("booking_id", bookingId).order("issued_at"),
+    adminClient.from("bookings").select("status").eq("id", bookingId).maybeSingle(),
+    adminClient.from("payments").select("id").eq("booking_id", bookingId).in("status", SETTLED),
+  ]);
+  let reason: string | null = null;
+  if (!inv) {
+    const status = (booking as { status?: string } | null)?.status;
+    if (!pays?.length) reason = "Issued once the booking is paid.";
+    else if (status && !INVOICEABLE.includes(status)) reason = status === "requested" ? "Issued when the host accepts the booking." : "Not issued: the booking was never confirmed.";
+    else reason = "Waiting for the invoice template (Payments → Invoice template).";
+  }
+  return {
+    invoice: (inv as BookingPapers["invoice"]) ?? null,
+    receipts: (rec ?? []) as BookingPapers["receipts"],
+    credit_notes: (cn ?? []) as BookingPapers["credit_notes"],
+    invoice_pending_reason: reason,
+  };
+}
+
+// -- The booker's own receipts and credit notes -------------------------------------------------------------
+
+export async function myReceipts(userId: string): Promise<BookingPapers["receipts"]> {
+  const { data, error } = await adminClient.from("receipts").select("id, number, payment_id, booking_id, issued_at, amount_minor_units, currency, method").eq("user_id", userId).order("issued_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as BookingPapers["receipts"];
+}
+
+export async function myReceiptPdf(userId: string, id: string): Promise<{ pdf: Uint8Array; filename: string }> {
+  const { data } = await adminClient.from("receipts").select("payment_id, user_id").eq("id", id).maybeSingle();
+  if (!data || (data as { user_id: string | null }).user_id !== userId) throw new NotFoundError("Receipt not found.");
+  const r = await receiptPdf((data as { payment_id: string }).payment_id);
+  return { pdf: r.pdf, filename: r.filename };
+}
+
+export async function myCreditNotes(userId: string): Promise<BookingPapers["credit_notes"]> {
+  const { data, error } = await adminClient.from("credit_notes").select("id, number, booking_id, issued_at, amount_minor_units, currency, reason").eq("user_id", userId).order("issued_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as BookingPapers["credit_notes"];
+}
+
+export async function myCreditNotePdf(userId: string, id: string): Promise<{ pdf: Uint8Array; filename: string }> {
+  const note = await getCreditNote(id);
+  if (note.user_id !== userId) throw new NotFoundError("Credit note not found.");
+  return { pdf: await creditNotePdf(note), filename: `${note.number.replace(/\//g, "-")}.pdf` };
 }

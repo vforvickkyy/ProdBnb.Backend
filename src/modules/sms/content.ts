@@ -122,7 +122,7 @@ export const SAMPLE_VARS: SmsVars = {
   name: "Ananya",
   place: "Sunlit Loft, Bandra West",
   when: "Fri 27 Nov, 8:30 am-6 pm",
-  ref: "6A231847",
+  ref: "HKB-7Q4M9KX",
   crew: 22,
   booker: "Ananya Iyer",
   amount: "Rs.22,000",

@@ -3,6 +3,8 @@ import { trackServerEvent } from "../analytics/analytics.service";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { publicUrlFor } from "../../lib/r2";
 import { adminClient } from "../../lib/supabase";
+import { ActorRole, logBookingEvent } from "../bookingOps/events";
+import { issueInvoiceForBooking } from "../invoices/invoices.service";
 import { getVisibleLocationOrNull } from "../locations/locations.service";
 import {
   notifyBookingCancelled,
@@ -58,6 +60,7 @@ const BOOKING_COLUMNS = `
   cancelled_at, cancelled_by, cancellation_reason, hold_expired_at,
   shoot_type_id, shoot_type, crew_size, project_name, production_name, shoot_notes, terms_accepted_at,
   pricing_status, quoted_at,
+  booking_code, checked_in_at, check_in_method, completed_at, cancelled_by_role,
   created_at, updated_at
 `;
 
@@ -213,6 +216,11 @@ interface PaymentSummary {
 
 interface RawBookingRow {
   id: string;
+  booking_code: string;
+  checked_in_at?: string | null;
+  check_in_method?: CheckInMethod | null;
+  completed_at?: string | null;
+  cancelled_by_role?: ActorRole | null;
   location_id: string;
   booker_id: string;
   booking_type: string;
@@ -267,8 +275,17 @@ export interface ShootDetails {
   terms_accepted_at: string | null;
 }
 
+export type CheckInMethod = "qr" | "code" | "manual";
+
 export interface BookingDetail {
   id: string;
+  /** The booking code everyone sees (HKB-7Q4M9KX). The running number stays with the team. */
+  booking_code: string;
+  /** When the booker arrived and how it was recorded (QR scan, code typed in, or by hand). */
+  check_in: { at: string; method: CheckInMethod } | null;
+  completed_at: string | null;
+  /** Who cancelled: the booker, the host, the team, or the system (an unpaid hold expiring). */
+  cancelled_by_role: ActorRole | null;
   location: BookingLocation;
   booker_id: string;
   booker: NameRef | null;
@@ -345,6 +362,10 @@ async function withHiddenLocations(rows: RawBookingRow[]): Promise<RawBookingRow
 function toBookingDetail(row: RawBookingRow): BookingDetail {
   return {
     id: row.id,
+    booking_code: row.booking_code,
+    check_in: row.checked_in_at ? { at: row.checked_in_at, method: row.check_in_method ?? "manual" } : null,
+    completed_at: row.completed_at ?? null,
+    cancelled_by_role: row.cancelled_by_role ?? (row.status === "cancelled" && row.hold_expired_at ? "system" : null),
     // Phase 29.14-B: an explicit projection, not the pass-through this used to
     // be. The embed now carries raw `location_media`, and passing the row
     // straight through would publish every storage key in the gallery. Every
@@ -1222,7 +1243,10 @@ export async function confirmBooking(
     throw new ValidationError("This booking has not been paid for yet.");
   }
   const booking = await transitionBooking(bookingId, row.status, { status: "confirmed" });
+  await logBookingEvent({ bookingId: booking.id, kind: "confirmed", actorId: callerId, role: isHost ? "host" : "admin" });
   await notifyBookingConfirmed(booking.booker_id, booking.id);
+  // A paid request becomes invoiceable the moment it is accepted.
+  await issueInvoiceForBooking(booking.id).catch((error) => console.error(`Invoice for booking ${booking.id} not issued:`, error));
   trackServerEvent(booking.booker_id, "booking confirmed", { ...analyticsProps(booking), by: isAdmin ? "admin" : "host" });
   return booking;
 }
@@ -1255,6 +1279,7 @@ export async function rejectBooking(
     status: "rejected",
     cancellation_reason: input.reason ?? null,
   });
+  await logBookingEvent({ bookingId: booking.id, kind: "declined", actorId: callerId, role: isHost ? "host" : "admin", note: input.reason ?? null });
   await notifyBookingDeclined(booking.booker_id, booking.id);
   trackServerEvent(booking.booker_id, "booking declined", analyticsProps(booking));
   // Booker account: money was taken for a booking that won't happen -- queue it for the team.
@@ -1281,7 +1306,13 @@ export async function completeBooking(
   if (row.status !== "confirmed") {
     throw new ValidationError(`Cannot complete a booking with status '${row.status}'.`);
   }
-  return transitionBooking(bookingId, row.status, { status: "completed" });
+  const booking = await transitionBooking(bookingId, row.status, {
+    status: "completed",
+    completed_at: new Date().toISOString(),
+    completed_by: callerId,
+  });
+  await logBookingEvent({ bookingId, kind: "completed", actorId: callerId, role: isHost ? "host" : "admin" });
+  return booking;
 }
 
 export async function cancelBooking(
@@ -1289,7 +1320,8 @@ export async function cancelBooking(
   callerId: string,
   isAdmin: boolean,
   bookingId: string,
-  input: BookingActionInput
+  input: BookingActionInput,
+  options: { asAdmin?: boolean; notify?: { booker: boolean; host: boolean } } = {}
 ): Promise<BookingDetail> {
   const { row, isBooker, isHost } = await loadBookingAccess(supabase, callerId, bookingId);
   if (!isBooker && !isHost && !isAdmin) {
@@ -1298,18 +1330,26 @@ export async function cancelBooking(
   if (row.status !== "requested" && row.status !== "confirmed") {
     throw new ValidationError(`Cannot cancel a booking with status '${row.status}'.`);
   }
+  // The team acting from the admin counts as the team even on their own test bookings.
+  const role: ActorRole = options.asAdmin ? "admin" : isBooker ? "booker" : isHost ? "host" : "admin";
   const booking = await transitionBooking(bookingId, row.status, {
     status: "cancelled",
     cancelled_at: new Date().toISOString(),
     cancelled_by: callerId,
+    cancelled_by_role: role,
     cancellation_reason: input.reason ?? null,
   });
+  await logBookingEvent({ bookingId, kind: "cancelled", actorId: callerId, role, note: input.reason ?? null });
 
   trackServerEvent(booking.booker_id, "booking cancelled", { ...analyticsProps(booking), by: isBooker ? "booker" : isHost ? "host" : "admin" });
 
   // Notify whichever party did NOT do the cancelling -- the booker cancelling
-  // notifies the host, the host (or an admin) cancelling notifies the booker.
-  if (isBooker) {
+  // notifies the host, the host (or an admin) cancelling notifies the booker. The team cancelling
+  // from the admin chooses who hears about it.
+  if (options.notify) {
+    if (options.notify.booker) await notifyBookingCancelled(booking.booker_id, booking.id);
+    if (options.notify.host && booking.location.host_id) await notifyBookingCancelled(booking.location.host_id, booking.id, "host");
+  } else if (role === "booker") {
     const location = await getVisibleLocationOrNull(supabase, row.location_id);
     if (location) {
       await notifyBookingCancelled(location.host_id, booking.id, "host");

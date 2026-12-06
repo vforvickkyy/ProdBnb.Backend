@@ -23,12 +23,15 @@ export interface PlatformSettings {
   listing_id_prefix: string;
   listing_id_digits: number;
   listing_id_next: number;
+  /** Booking codes (HKB-7Q4M9KX): the letters in front and the length (6 or 8). New bookings only. */
+  booking_code_prefix: string;
+  booking_code_length: number;
   updated_by: string | null;
   updated_at: string;
 }
 
 const SETTINGS_COLUMNS =
-  "id, platform_fee_bps, tax_bps, unpaid_hold_minutes, availability_requires_login, listing_id_prefix, listing_id_digits, listing_id_next, updated_by, updated_at";
+  "id, platform_fee_bps, tax_bps, unpaid_hold_minutes, availability_requires_login, listing_id_prefix, listing_id_digits, listing_id_next, booking_code_prefix, booking_code_length, updated_by, updated_at";
 const CACHE_TTL_MS = 30_000;
 
 let cached: { value: PlatformSettings; at: number } | null = null;
@@ -42,6 +45,8 @@ const DEFAULTS: Omit<PlatformSettings, "id" | "updated_at"> = {
   listing_id_prefix: "HKLS",
   listing_id_digits: 2,
   listing_id_next: 1,
+  booking_code_prefix: "HKB",
+  booking_code_length: 6,
   updated_by: null,
 };
 
@@ -72,6 +77,8 @@ export interface PlatformSettingsPatch {
   listing_id_prefix?: string;
   listing_id_digits?: number;
   listing_id_next?: number;
+  booking_code_prefix?: string;
+  booking_code_length?: number;
 }
 
 /** What a listing ID looks like for a given number, e.g. ("HKLS", 2, 7) -> "HKLS07". Mirrors next_listing_code() in the database. */
