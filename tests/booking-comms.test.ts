@@ -98,7 +98,7 @@ describe("booking messages, reminders and timeline", () => {
     return id;
   }
   const scheduledFor = async (bookingId: string) =>
-    ((await adminClient.from("booking_scheduled_messages").select("*").eq("booking_id", bookingId).order("step")).data ?? []) as {
+    ((await adminClient.from("booking_scheduled_messages").select("*").eq("booking_id", bookingId).eq("kind", "host_reminder").order("step")).data ?? []) as {
       id: string;
       step: number;
       status: string;
@@ -111,6 +111,8 @@ describe("booking messages, reminders and timeline", () => {
     expect((await request(app).post("/v1/me/roles").set(auth(booker)).send({ role: "booker" })).status).toBe(201);
     await grantAdminRole(admin.id);
     await adminClient.from("profiles").update({ first_name: "Asha", last_name: "Team" }).eq("id", admin.id);
+    // Ringing has its own test (ringing-requests.test.ts); keep this host's timeline to the reminders.
+    await adminClient.from("host_ring_settings").insert({ user_id: host.id, ring_enabled: false });
     const loc = await request(app).post("/v1/locations").set(auth(host)).send({ title: "Reminder test studio", city: "Pune", country: "India", timezone: "UTC" });
     locationId = loc.body.data.id;
     await request(app).post(`/v1/locations/${locationId}/availability/rules`).set(auth(host)).send({ day_of_week: "monday", start_time: "06:00", end_time: "23:00" });

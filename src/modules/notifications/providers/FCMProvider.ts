@@ -82,17 +82,7 @@ export class FCMProvider implements NotificationProvider {
       const response = await fetch(`https://fcm.googleapis.com/v1/projects/${encodeURIComponent(this.credentials.projectId)}/messages:send`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: {
-            token: input.deviceToken,
-            notification: { title: input.title, body: input.body },
-            data: input.data,
-            android: {
-              priority: "HIGH",
-              notification: { sound: "default", channel_id: androidChannelFor(input.category), ...(input.threadId ? { tag: input.threadId } : {}) },
-            },
-          },
-        }),
+        body: JSON.stringify({ message: buildFcmMessage(input) }),
       });
       const body = (await response.json().catch(() => ({}))) as {
         name?: string;
@@ -112,9 +102,53 @@ export class FCMProvider implements NotificationProvider {
   }
 }
 
-/** The Android app's notification channels (co.heken.app PushChannels): people can mute each kind. */
-export function androidChannelFor(category: string | null | undefined): "messages" | "bookings" | "general" {
-  if (category === "PRODBNB_MESSAGE") return "messages";
-  if (category === "PRODBNB_BOOKING") return "bookings";
-  return "general";
+/**
+ * The Android app's notification channels (co.heken.app PushChannels): people can mute each kind.
+ * December 2026: new ids, because a channel's sound can't be changed once it exists, and these play
+ * the heken chime. Ringing requests use the app's own `heken_requests` channel (see buildFcmMessage).
+ */
+export type AndroidChannel = "heken_messages" | "heken_bookings" | "heken_general";
+
+export function androidChannelFor(category: string | null | undefined): AndroidChannel {
+  if (category === "PRODBNB_MESSAGE") return "heken_messages";
+  if (category === "PRODBNB_BOOKING") return "heken_bookings";
+  return "heken_general";
+}
+
+/**
+ * The FCM v1 message for one device.
+ *
+ * A ringing request and a silent update are DATA-ONLY: with a `notification` block Android shows a
+ * plain notification itself whenever the app is in the background and the app never gets to ring or
+ * open its full-screen request. Data-only + high priority always reaches the app's messaging
+ * service, which rings (heken_requests channel, full-screen intent) or quietly stops ringing. The
+ * title and body travel in the data as `prodbnb_title` / `prodbnb_body`. A ring is useless a
+ * minute later, so it expires after 60 s instead of arriving late.
+ */
+export function buildFcmMessage(input: SendPushInput): Record<string, unknown> {
+  if (input.ring || input.silent) {
+    return {
+      token: input.deviceToken,
+      data: {
+        ...input.data,
+        ...(input.silent ? {} : { prodbnb_title: input.title, prodbnb_body: input.body }),
+        ...(input.ring ? { prodbnb_ring: "1" } : {}),
+        ...(input.silent ? { prodbnb_silent: "1" } : {}),
+      },
+      android: { priority: "HIGH", ttl: input.ring ? "60s" : "600s" },
+    };
+  }
+  return {
+    token: input.deviceToken,
+    notification: { title: input.title, body: input.body },
+    data: input.data,
+    android: {
+      priority: "HIGH",
+      notification: {
+        sound: "heken_chime",
+        channel_id: androidChannelFor(input.category),
+        ...(input.threadId ? { tag: input.threadId } : {}),
+      },
+    },
+  };
 }

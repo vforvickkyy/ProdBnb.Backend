@@ -48,6 +48,17 @@ export interface SendPushInput {
    * request a host should answer); without the matching app capability iOS treats it as `active`.
    */
   interruptionLevel?: "active" | "time-sensitive" | null;
+  /**
+   * A new booking request that should ring (December 2026). iPhone: the request ring
+   * (`heken_ring.caf`, up to 30 s) and time-sensitive. Android: a data-only, high-priority message
+   * the app turns into a ringing, full-screen request. Off during the host's quiet hours.
+   */
+  ring?: boolean;
+  /**
+   * A silent update with no alert, e.g. "this request was answered, stop ringing" sent to the host's
+   * other phones. iPhone: a background push. Android: a data-only message. Web Push: skipped.
+   */
+  silent?: boolean;
   /** Web Push only: the subscription's public keys (the endpoint is `deviceToken`). */
   webPushKeys?: { p256dh: string; auth: string } | null;
 }

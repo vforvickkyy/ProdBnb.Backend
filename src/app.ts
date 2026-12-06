@@ -20,6 +20,7 @@ import { hostRequestsRouter } from "./modules/hostRequests/hostRequests.routes";
 import { emailActionsRouter } from "./modules/email/email.routes";
 import { postAuthSmsHook, postSmsDeliveryReport } from "./modules/sms/hooks";
 import { smsMeRouter } from "./modules/sms/sms.routes";
+import { ringRouter } from "./modules/notifications/ring.routes";
 import { hostPayoutsRouter } from "./modules/payouts/payouts.routes";
 import { contactsRouter } from "./modules/bookings/contacts.routes";
 import { hostCouponsRouter, publicOffersRouter } from "./modules/coupons/coupons.routes";
@@ -177,6 +178,7 @@ export function createApp(): Express {
   app.use("/v1", hostRequestsRouter);
   app.use("/v1", emailActionsRouter);
   app.use("/v1", smsMeRouter);
+  app.use("/v1", ringRouter);
   app.use("/v1", hostPayoutsRouter);
   app.use("/v1", contactsRouter);
   app.use("/v1", publicOffersRouter);

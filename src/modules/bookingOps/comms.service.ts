@@ -5,6 +5,7 @@ import { emailOf } from "../email/context";
 import { queueEmail } from "../email/outbox.service";
 import type { EmailTemplate } from "../email/templates";
 import { notifyBookingPush } from "../notifications/notification.service";
+import { scheduleRingNudge } from "../notifications/ring.service";
 import { smtpCredentials } from "../outreach/channels.service";
 import { SMS_FOR_EMAIL } from "../sms/content";
 import { phoneOf, queueSms } from "../sms/outbox.service";
@@ -41,6 +42,8 @@ export async function scheduleHostReminders(bookingId: string): Promise<void> {
   } catch (error) {
     console.error(`Host reminders for ${bookingId} not scheduled:`, error);
   }
+  // The request rang just now: ring once more in 5 minutes if it's still unanswered.
+  await scheduleRingNudge(bookingId);
 }
 
 async function sendHostReminder(row: { id: string; booking_id: string; step: number }, triggeredBy: string | null): Promise<"sent" | "skipped"> {
@@ -82,6 +85,7 @@ export async function processHostReminders(deadline: number): Promise<{ sent: nu
   const { data, error } = await adminClient
     .from("booking_scheduled_messages")
     .select("id, booking_id, step")
+    .eq("kind", "host_reminder")
     .eq("status", "scheduled")
     .lte("send_at", new Date().toISOString())
     .order("send_at")
@@ -95,7 +99,7 @@ export async function processHostReminders(deadline: number): Promise<{ sent: nu
 }
 
 async function scheduledRow(id: string, bookingId: string) {
-  const { data } = await adminClient.from("booking_scheduled_messages").select("id, booking_id, step, status").eq("id", id).eq("booking_id", bookingId).maybeSingle();
+  const { data } = await adminClient.from("booking_scheduled_messages").select("id, booking_id, step, status").eq("id", id).eq("booking_id", bookingId).eq("kind", "host_reminder").maybeSingle();
   if (!data) throw new NotFoundError("That scheduled message wasn't found.");
   if ((data as { status: string }).status !== "scheduled") throw new ConflictError("That message isn't scheduled any more.");
   return data as { id: string; booking_id: string; step: number };
@@ -452,6 +456,7 @@ const EVENT_LABELS: Record<string, string> = {
   message_sent: "Sent a message by hand",
   reminder_cancelled: "Cancelled a scheduled reminder",
   document_issued: "Issued a document",
+  snoozed: "Snoozed the request",
 };
 
 type Names = Map<string, { name: string; role: string }>;
@@ -696,15 +701,22 @@ async function collect(scope: Scope, limit: number): Promise<TimelineItem[]> {
       at: s.status === "scheduled" ? s.send_at : (s.sent_at ?? s.cancelled_at ?? s.send_at),
       type: "scheduled",
       channel: null,
-      title: `Reminder to answer (${REMINDER_HOURS[s.step - 1] ?? "?"} h)`,
+      title: s.kind === "ring_again" ? "Ring the host again" : `Reminder to answer (${REMINDER_HOURS[s.step - 1] ?? "?"} h)`,
       audience: "host",
       recipient: person(s.recipient_id),
       to: null,
       status,
-      detail: s.status === "scheduled" ? `Push, email and text at ${s.send_at}` : s.status === "cancelled" ? `Cancelled by ${person(s.cancelled_by)?.name ?? "the team"}` : s.note,
+      detail:
+        s.status === "scheduled"
+          ? s.kind === "ring_again"
+            ? `Rings the host's phone at ${s.send_at}`
+            : `Push, email and text at ${s.send_at}`
+          : s.status === "cancelled"
+            ? `Cancelled by ${person(s.cancelled_by)?.name ?? "the team"}`
+            : s.note,
       by: null,
       booking: ref(s.booking_id),
-      actions: s.status === "scheduled" ? ["send_now", "cancel"] : undefined,
+      actions: s.status === "scheduled" && s.kind === "host_reminder" ? ["send_now", "cancel"] : undefined,
     });
   }
   return items.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0)).slice(0, limit);

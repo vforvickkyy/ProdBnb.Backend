@@ -140,7 +140,7 @@ describe("APNsProvider", () => {
 
     const body = JSON.parse(mockState.captured[0]!.body);
     expect(body.aps.alert).toEqual({ title: "Booking confirmed", body: "Your booking has been confirmed." });
-    expect(body.aps.sound).toBe("default");
+    expect(body.aps.sound).toBe("heken_chime.caf");
     expect(body.prodbnb_type).toBe("booking_confirmed");
     expect(body.prodbnb_booking_id).toBe("11111111-1111-1111-1111-111111111111");
   });
@@ -271,7 +271,7 @@ describe("APNsProvider: thread-id (Phase 27-8)", () => {
     await new APNsProvider().send(base);
     const payload = JSON.parse(mockState.captured[0]!.body) as { aps: Record<string, unknown> };
     expect(payload.aps).not.toHaveProperty("thread-id");
-    expect(payload.aps).toEqual({ alert: { title: base.title, body: base.body }, sound: "default" });
+    expect(payload.aps).toEqual({ alert: { title: base.title, body: base.body }, sound: "heken_chime.caf" });
   });
 
   it("omits thread-id when it is explicitly null", async () => {
@@ -285,12 +285,12 @@ describe("APNs payload: buttons, badge, grouping, urgency", () => {
   it("adds category, badge, thread and interruption level only when given", async () => {
     const { buildApnsPayload } = await import("../src/modules/notifications/providers/APNsProvider");
     const base = { deviceToken: "t", environment: null, title: "T", body: "B", data: { prodbnb_type: "new_message" } };
-    expect(buildApnsPayload(base)).toEqual({ aps: { alert: { title: "T", body: "B" }, sound: "default" }, prodbnb_type: "new_message" });
+    expect(buildApnsPayload(base)).toEqual({ aps: { alert: { title: "T", body: "B" }, sound: "heken_chime.caf" }, prodbnb_type: "new_message" });
 
     const full = buildApnsPayload({ ...base, threadId: "conv-1", category: "PRODBNB_MESSAGE", badge: 3, interruptionLevel: "time-sensitive" });
     expect(full.aps).toEqual({
       alert: { title: "T", body: "B" },
-      sound: "default",
+      sound: "heken_chime.caf",
       "thread-id": "conv-1",
       category: "PRODBNB_MESSAGE",
       badge: 3,

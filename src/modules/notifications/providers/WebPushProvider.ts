@@ -24,6 +24,10 @@ export class WebPushProvider implements NotificationProvider {
   constructor(private readonly credentials: WebPushCredentials) {}
 
   async send(input: SendPushInput): Promise<SendPushResult> {
+    // Browsers have no use for "stop ringing": nothing rang there.
+    if (input.silent) {
+      return { status: "skipped", providerMessageId: null, errorReason: null };
+    }
     if (!input.webPushKeys) {
       return { status: "invalid_token", providerMessageId: null, errorReason: "MissingSubscriptionKeys" };
     }

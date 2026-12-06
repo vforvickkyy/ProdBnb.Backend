@@ -1,3 +1,4 @@
+import { stopRinging } from "../notifications/ring.service";
 import { scheduleHostReminders } from "../bookingOps/comms.service";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { trackServerEvent } from "../analytics/analytics.service";
@@ -1220,6 +1221,9 @@ async function transitionBooking(
   if (!data) {
     throw new ConflictError("This booking's status just changed -- please refresh and try again.");
   }
+  // A request that was waiting for the host has been answered (accepted, declined, priced or
+  // cancelled): stop it ringing on every phone. Never throws.
+  if (expectedStatus === "requested") await stopRinging(bookingId);
   const [row] = await withHiddenLocations([data as unknown as RawBookingRow]);
   return toBookingDetail(row!);
 }

@@ -1994,3 +1994,46 @@ Campaigns accept `location_id`, `coupon_id` and `template_id`, and a new audienc
 `{ type: "segment", role?, professions?, cities?, use_case_ids?, booked?: "yes"|"no", new_listing_alerts? }`
 -- every filter optional, filters combined with AND, values inside a filter with OR. Cities match the
 person's onboarding cities or their address city, ignoring case.
+
+## Ringing booking requests (December 2026)
+
+A new paid request (or price request) **rings** the host's phones so they answer quickly:
+
+- **Android**: a data-only, high-priority FCM message (`prodbnb_ring: "1"`, title and body in
+  `prodbnb_title` / `prodbnb_body`, expires after 60 s). The app rings with the request ring on its
+  `heken_requests` channel and shows the request full screen, over the lock screen.
+- **iPhone**: a time-sensitive alert with `sound: "heken_ring.caf"` and `prodbnb_ring: "1"`. Tapping
+  it opens the request full screen in the app.
+- Every other push plays the heken chime: APNs `heken_chime.caf`; FCM `sound: "heken_chime"` on the
+  channels `heken_messages`, `heken_bookings`, `heken_general` (new ids: a channel's sound is fixed
+  once created).
+- Still unanswered 5 minutes later: it rings once more. Accepted, declined, priced or cancelled
+  anywhere: a **silent** push (`prodbnb_type: "request_answered"`, `prodbnb_booking_id`,
+  `prodbnb_reason: "answered" | "snoozed"`; APNs background push, FCM data-only with
+  `prodbnb_silent: "1"`) tells every phone to stop ringing and close the request screen.
+- Quiet hours or ringing switched off: the request arrives as a normal (chime, `active`) notification
+  and there is no 5-minute ring.
+
+The ringing screen offers **Accept** (or **Send a price**) and **Snooze** only; declining stays on the
+booking page so a stray tap can't decline.
+
+### `GET /v1/me/ring-settings` / `PATCH /v1/me/ring-settings`
+
+```json
+{ "ring_enabled": true, "quiet_enabled": true, "quiet_start": "22:00", "quiet_end": "08:00", "timezone": "Asia/Kolkata" }
+```
+
+Defaults as shown. `PATCH` takes any of the fields (`HH:MM` 24-hour; an IANA time zone). Quiet hours
+may cross midnight; equal start and end means never quiet.
+
+### `POST /v1/bookings/:id/snooze`
+
+`{ "minutes": 10 | 30 | 60 }` -- host only (`403` otherwise); `400` once the request has been
+answered. Stops the ringing on every phone and rings again then. Returns `{ "ring_again_at": "..." }`.
+Shown on the admin timeline as "Ring the host again" and in the activity log as "Snoozed the request".
+
+### `GET /v1/bookings/:id/booker-summary`
+
+Host only. `{ "member_since": "2026-03-01T...", "completed_bookings": 2, "total_bookings": 3 }`
+(`total_bookings` counts confirmed and completed bookings) for the request screen. There are no
+reviews yet, so no rating.

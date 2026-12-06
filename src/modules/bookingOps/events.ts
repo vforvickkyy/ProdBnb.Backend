@@ -18,7 +18,8 @@ export type BookingEventKind =
   | "quote_sent"
   | "message_sent"
   | "reminder_cancelled"
-  | "document_issued";
+  | "document_issued"
+  | "snoozed";
 
 export async function logBookingEvent(input: {
   bookingId: string;

@@ -156,7 +156,9 @@ export class APNsProvider implements NotificationProvider {
           ":path": `/3/device/${encodeURIComponent(input.deviceToken)}`,
           authorization: `bearer ${this.jwt()}`,
           "apns-topic": this.credentials.bundleId,
-          "apns-push-type": "alert",
+          // A silent update must be a background push at low priority, or Apple rejects it.
+          "apns-push-type": input.silent ? "background" : "alert",
+          ...(input.silent ? { "apns-priority": "5" } : {}),
           "content-type": "application/json",
         });
 
@@ -220,12 +222,21 @@ export function checkApnsSigning(credentials?: ApnsCredentials): { ok: boolean; 
  *  - `category` makes iOS show the app's action buttons (Reply, View booking).
  *  - `badge` sets the number on the app icon to the unread count (0 clears it).
  *  - `interruption-level` lets a new booking request through a Focus.
+ *  - `sound`: the app's own sounds (December 2026). A ringing booking request plays the request ring,
+ *    everything else the short chime. iOS plays its default sound if the app has no such file.
+ *  - A silent push (e.g. "stop ringing, the request was answered") is a background update: no alert.
  */
+export const APNS_RING_SOUND = "heken_ring.caf";
+export const APNS_CHIME_SOUND = "heken_chime.caf";
+
 export function buildApnsPayload(input: SendPushInput): Record<string, unknown> {
+  if (input.silent) {
+    return { aps: { "content-available": 1 }, ...input.data };
+  }
   return {
     aps: {
       alert: { title: input.title, body: input.body },
-      sound: "default",
+      sound: input.ring ? APNS_RING_SOUND : APNS_CHIME_SOUND,
       ...(input.threadId ? { "thread-id": input.threadId } : {}),
       ...(input.category ? { category: input.category } : {}),
       ...(typeof input.badge === "number" && input.badge >= 0 ? { badge: Math.floor(input.badge) } : {}),

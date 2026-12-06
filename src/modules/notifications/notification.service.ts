@@ -12,6 +12,7 @@ import {
 import { isPushEnabled } from "./preferences.service";
 import { DevicePlatform } from "../devices/device.schema";
 import { getNotificationProvider } from "./providers";
+import { shouldRing } from "./ringSettings.service";
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -208,7 +209,12 @@ export async function deliverPush(
   const data = pushDataFor(notification);
   // Grouping, action buttons and urgency (see pushPresentationFor), and the app-icon badge: the
   // person's unread count, which already includes this notification.
-  const { threadId, category: pushCategory, interruptionLevel } = pushPresentationFor(notification);
+  const { threadId, category: pushCategory, interruptionLevel: presentedLevel } = pushPresentationFor(notification);
+  // A booking request rings (December 2026) unless the host switched ringing off or it's their quiet
+  // hours; then it's an ordinary notification that doesn't break through a Focus either.
+  const ring = notification.type === "booking_request_received" ? await shouldRing(notification.user_id) : false;
+  if (ring) data.prodbnb_ring = "1";
+  const interruptionLevel = notification.type === "booking_request_received" ? (ring ? "time-sensitive" : "active") : presentedLevel;
   const badge = await unreadBadgeFor(notification.user_id);
   let sent = 0;
   let failed = 0;
@@ -234,6 +240,7 @@ export async function deliverPush(
         category: pushCategory,
         badge,
         interruptionLevel,
+        ring,
         webPushKeys: (device.web_push_keys as { p256dh: string; auth: string } | null) ?? null,
       });
       if (result.status === "sent") {
@@ -271,6 +278,44 @@ export async function deliverPush(
     }
   }
   return { outcome: "delivered", sent, failed };
+}
+
+/**
+ * A silent update to every phone of one person: no alert, no inbox row, no delivery log. Used to
+ * stop a request ringing on a host's other phones once it's answered or snoozed on one of them.
+ * Never throws.
+ */
+export async function deliverSilentPush(userId: string, data: Record<string, string>): Promise<number> {
+  try {
+    const { data: devices, error } = await adminClient
+      .from("user_devices")
+      .select("id, device_token, environment, platform")
+      .eq("user_id", userId)
+      .eq("is_active", true)
+      .in("platform", ["ios", "android"]);
+    if (error) throw error;
+    let sent = 0;
+    for (const device of devices ?? []) {
+      try {
+        const provider = await getNotificationProvider(device.platform as DevicePlatform);
+        const result = await provider.send({
+          deviceToken: device.device_token,
+          environment: (device.environment as "sandbox" | "production" | null) ?? null,
+          title: "",
+          body: "",
+          data,
+          silent: true,
+        });
+        if (result.status === "sent") sent += 1;
+      } catch (err) {
+        console.error(`Silent push failed for device ${device.id}:`, err);
+      }
+    }
+    return sent;
+  } catch (err) {
+    console.error(`Silent push to ${userId} failed:`, err);
+    return 0;
+  }
 }
 
 /**
