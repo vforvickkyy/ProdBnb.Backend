@@ -1,3 +1,4 @@
+import { extrasFor, searchBookingIds } from "../bookingOps/adminBookings.service";
 import { getPreferences } from "../users/preferences.service";
 import { Request, Response } from "express";
 import { cancelBooking, getBooking, listBookings } from "../bookings/bookings.service";
@@ -105,16 +106,26 @@ export async function getAdminBookings(req: Request, res: Response): Promise<voi
   const query = req.valid!.query as ListBookingsQuery;
   // Phase 29.14-D: admin oversight is deliberately NOT payment-gated -- an unpaid booking is
   // exactly the kind an admin needs to be able to find.
-  const { data, total } = await listBookings(req.supabase!, query, { includeUnpaidForHost: true });
-  const { unpaid_hold_minutes } = await getPlatformSettings();
-  ok(res, data.map((b) => withHoldDeadline(b, unpaid_hold_minutes)), 200, { page: query.page, pageSize: query.pageSize, total });
+  const ids = await searchBookingIds(query.q);
+  if (ids && ids.length === 0) {
+    ok(res, [], 200, { page: query.page, pageSize: query.pageSize, total: 0 });
+    return;
+  }
+  const { data, total } = await listBookings(req.supabase!, query, { includeUnpaidForHost: true, ids: ids ?? undefined });
+  const [{ unpaid_hold_minutes }, extras] = await Promise.all([getPlatformSettings(), extrasFor(data.map((b) => b.id))]);
+  ok(
+    res,
+    data.map((b) => ({ ...withHoldDeadline(b, unpaid_hold_minutes), ...extras.get(b.id) })),
+    200,
+    { page: query.page, pageSize: query.pageSize, total }
+  );
 }
 
 export async function getAdminBookingDetail(req: Request, res: Response): Promise<void> {
   const { id } = req.valid!.params as BookingIdParam;
   const booking = await getBooking(req.supabase!, id);
-  const { unpaid_hold_minutes } = await getPlatformSettings();
-  ok(res, withHoldDeadline(booking, unpaid_hold_minutes));
+  const [{ unpaid_hold_minutes }, extras] = await Promise.all([getPlatformSettings(), extrasFor([id])]);
+  ok(res, { ...withHoldDeadline(booking, unpaid_hold_minutes), ...extras.get(id) });
 }
 
 export async function postAdminCancelBooking(req: Request, res: Response): Promise<void> {

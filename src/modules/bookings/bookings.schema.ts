@@ -186,6 +186,8 @@ export const listBookingsQuerySchema = z
     // holding a slot right now (what unpaid-hold expiry acts on, and what the dashboard counts).
     // Optional; omitting it leaves every existing caller's results unchanged.
     payment_state: z.enum(["paid", "unpaid", "unpaid_hold"]).optional(),
+    // Admin search box: booking code, pass link, #number, name, email, phone, listing title or ID.
+    q: z.string().trim().max(200).optional(),
     page: z.coerce.number().int().min(1).default(1),
     pageSize: z.coerce.number().int().min(1).max(100).default(20),
   })

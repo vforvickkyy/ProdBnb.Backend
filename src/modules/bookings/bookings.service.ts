@@ -1019,6 +1019,8 @@ export interface PaginatedBookings {
  */
 export interface ListBookingsOptions {
   includeUnpaidForHost?: boolean;
+  /** Admin search: only these bookings. */
+  ids?: string[];
 }
 
 export async function listBookings(
@@ -1084,6 +1086,9 @@ export async function listBookings(
     if (query.payment_state === "unpaid_hold") {
       request = request.in("status", ["requested", "confirmed"]);
     }
+  }
+  if (options.ids) {
+    request = request.in("id", options.ids);
   }
   if (query.location_id) {
     request = request.eq("location_id", query.location_id);
