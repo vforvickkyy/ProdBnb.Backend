@@ -247,7 +247,7 @@ describe("booker account", () => {
     const { data: audit } = await adminClient.from("admin_audit_log").select("action").eq("admin_id", finance.id);
     expect((audit ?? []).map((x) => x.action)).toEqual(expect.arrayContaining(["ADMIN_APPROVED_REFUND_REQUEST", "ADMIN_CREATED_REFUND", "ADMIN_DECLINED_REFUND_REQUEST"]));
     const { data: notes } = await adminClient.from("notifications").select("title").eq("user_id", booker.id).eq("type", "booking_updated");
-    expect((notes ?? []).map((n) => n.title)).toEqual(expect.arrayContaining(["Refund approved", "Refund request reviewed"]));
+    expect((notes ?? []).map((n) => n.title)).toEqual(expect.arrayContaining(["Refund of ₹750 approved", "Refund request reviewed"]));
   });
 
   it("only lets a checkout return to this site", async () => {

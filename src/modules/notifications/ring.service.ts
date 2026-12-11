@@ -1,7 +1,7 @@
 import { ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 import { logBookingEvent } from "../bookingOps/events";
-import { deliverSilentPush, notifyBookingPush } from "./notification.service";
+import { copyFor, deliverSilentPush, notifyBookingPush } from "./notification.service";
 import { shouldRing } from "./ringSettings.service";
 
 /**
@@ -172,8 +172,7 @@ export async function processRingAgains(deadline: number): Promise<{ rang: numbe
       userId: waiting.hostId,
       bookingId: row.booking_id,
       type: "booking_request_received",
-      title: priceRequest ? "A price request is waiting" : "A booking request is waiting",
-      body: priceRequest ? "A booker is waiting for your price." : "A booker is waiting for your answer.",
+      ...(await copyFor(row.booking_id, { kind: "host_waiting", priceRequest })),
       sourceEventId: `ring:${row.booking_id}:${row.step}`,
     });
     out.rang++;

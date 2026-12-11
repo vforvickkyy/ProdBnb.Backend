@@ -13,6 +13,8 @@ import { isPushEnabled } from "./preferences.service";
 import { DevicePlatform } from "../devices/device.schema";
 import { getNotificationProvider } from "./providers";
 import { shouldRing } from "./ringSettings.service";
+import { BookingEvent, bookingCopy } from "./copy";
+import { loadBookingFacts, paymentAmount, refundRequestAmount, refundedAmount } from "./facts";
 
 const UNIQUE_VIOLATION = "23505";
 
@@ -425,10 +427,9 @@ async function safeNotify(params: NotifyParams): Promise<void> {
 
 // ---------------------------------------------------------------------------
 // Per-event helpers -- called from bookings.service.ts / payment.service.ts
-// at the exact point each transition already commits. Deliberately generic
-// copy: no location name, amount, or other booking/payment detail is put
-// into the title/body (Phase 8 plan §11 — don't put private data into a
-// push unnecessarily; the client looks up full details via bookingId).
+// at the exact point each transition already commits. The words come from
+// copy.ts: what happened, at which place, on which slot, and the amount when
+// money moved. Never the street address, contact details or message text.
 // ---------------------------------------------------------------------------
 
 /**
@@ -447,12 +448,17 @@ export function notifyBookingPush(params: {
   return safeNotify({ ...params, entityType: "booking", entityId: params.bookingId });
 }
 
-export function notifyBookingRequestReceived(hostId: string, bookingId: string): Promise<void> {
+/** Words for one booking event, with the booking's details when they can be read. */
+export async function copyFor(bookingId: string, event: BookingEvent) {
+  return bookingCopy(event, await loadBookingFacts(bookingId));
+}
+
+export async function notifyBookingRequestReceived(hostId: string, bookingId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "request_received" });
   return safeNotify({
     userId: hostId,
     type: "booking_request_received",
-    title: "New booking request",
-    body: "You have a new booking request.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     sourceEventId: `booking:${bookingId}:booking_request_received`,
@@ -469,12 +475,12 @@ export async function notifyQuoteRequested(hostId: string, bookingId: string): P
   }
 }
 
-function notifyQuoteRequestedHost(hostId: string, bookingId: string): Promise<void> {
+async function notifyQuoteRequestedHost(hostId: string, bookingId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "quote_requested" });
   return safeNotify({
     userId: hostId,
     type: "booking_request_received",
-    title: "New price request",
-    body: "Someone wants a price for a shoot at your place. Send a price or decline.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     // Distinct from the paid-request event, so the "booking paid" notice later still arrives.
@@ -484,12 +490,12 @@ function notifyQuoteRequestedHost(hostId: string, bookingId: string): Promise<vo
 }
 
 /** The host priced a request: the booker pays to confirm. */
-export function notifyQuoteReady(bookerId: string, bookingId: string): Promise<void> {
+export async function notifyQuoteReady(bookerId: string, bookingId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "quote_ready" });
   return safeNotify({
     userId: bookerId,
     type: "booking_updated",
-    title: "Your price is ready",
-    body: "The host sent a price for your booking request. Pay to confirm it.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     sourceEventId: `booking:${bookingId}:quote_ready`,
@@ -507,12 +513,12 @@ export async function notifyBookingConfirmed(bookerId: string, bookingId: string
   }
 }
 
-function notifyBookingConfirmedBooker(bookerId: string, bookingId: string): Promise<void> {
+async function notifyBookingConfirmedBooker(bookerId: string, bookingId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "confirmed" });
   return safeNotify({
     userId: bookerId,
     type: "booking_confirmed",
-    title: "Booking confirmed",
-    body: "Your booking has been confirmed.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     sourceEventId: `booking:${bookingId}:booking_confirmed`,
@@ -520,12 +526,12 @@ function notifyBookingConfirmedBooker(bookerId: string, bookingId: string): Prom
   });
 }
 
-export function notifyBookingDeclined(bookerId: string, bookingId: string): Promise<void> {
+export async function notifyBookingDeclined(bookerId: string, bookingId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "declined" });
   return safeNotify({
     userId: bookerId,
     type: "booking_declined",
-    title: "Booking declined",
-    body: "Your booking request was declined.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     sourceEventId: `booking:${bookingId}:booking_declined`,
@@ -533,12 +539,12 @@ export function notifyBookingDeclined(bookerId: string, bookingId: string): Prom
   });
 }
 
-export function notifyBookingCancelled(recipientId: string, bookingId: string, role: "booker" | "host" = "booker"): Promise<void> {
+export async function notifyBookingCancelled(recipientId: string, bookingId: string, role: "booker" | "host" = "booker"): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "cancelled", recipientId, role });
   return safeNotify({
     userId: recipientId,
     type: "booking_cancelled",
-    title: "Booking cancelled",
-    body: "A booking has been cancelled.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     sourceEventId: `booking:${bookingId}:booking_cancelled`,
@@ -546,12 +552,12 @@ export function notifyBookingCancelled(recipientId: string, bookingId: string, r
   });
 }
 
-export function notifyPaymentSuccess(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
+export async function notifyPaymentSuccess(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "payment_success", amount: await paymentAmount(paymentId) });
   return safeNotify({
     userId: bookerId,
     type: "payment_success",
-    title: "Payment successful",
-    body: "Your payment was successful.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     data: { payment_id: paymentId },
@@ -560,12 +566,12 @@ export function notifyPaymentSuccess(bookerId: string, bookingId: string, paymen
   });
 }
 
-export function notifyPaymentFailed(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
+export async function notifyPaymentFailed(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "payment_failed", amount: await paymentAmount(paymentId) });
   return safeNotify({
     userId: bookerId,
     type: "payment_failed",
-    title: "Payment failed",
-    body: "Your payment could not be completed.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     data: { payment_id: paymentId },
@@ -574,12 +580,12 @@ export function notifyPaymentFailed(bookerId: string, bookingId: string, payment
   });
 }
 
-export function notifyRefundProcessed(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
+export async function notifyRefundProcessed(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "refund_processed", amount: await refundedAmount(paymentId) });
   return safeNotify({
     userId: bookerId,
     type: "refund_processed",
-    title: "Refund processed",
-    body: "Your refund has been processed.",
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     data: { payment_id: paymentId },
@@ -591,24 +597,20 @@ export function notifyRefundProcessed(bookerId: string, bookingId: string, payme
 /**
  * Booker account: news about a refund request (opened, approved, declined). One notification per
  * request and outcome (`refund_request:<id>:<event>`), so a retried decision never notifies twice.
- * Generic copy, like every helper above: the amount and the team's note are read in the app.
+ * The approved amount is in the words; the team's note is read in the app.
  */
-export function notifyRefundRequestUpdate(
+export async function notifyRefundRequestUpdate(
   bookerId: string,
   bookingId: string,
   requestId: string,
   event: "opened" | "approved" | "declined"
 ): Promise<void> {
-  const copy = {
-    opened: { title: "Refund request received", body: "We'll review your refund request and let you know." },
-    approved: { title: "Refund approved", body: "Your refund is on its way to your original payment method." },
-    declined: { title: "Refund request reviewed", body: "Your refund request was not approved. See the booking for details." },
-  }[event];
+  const amount = event === "approved" ? await refundRequestAmount(requestId) : null;
+  const copy = await copyFor(bookingId, { kind: "refund_request", event, amount });
   return safeNotify({
     userId: bookerId,
     type: "booking_updated",
-    title: copy.title,
-    body: copy.body,
+    ...copy,
     entityType: "booking",
     entityId: bookingId,
     data: { refund_request_id: requestId },

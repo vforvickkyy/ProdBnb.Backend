@@ -254,16 +254,16 @@ describe("Phase 29.18-L: content updates on a published listing", () => {
   it("a null capacity removes the listing from a crew-size search", async () => {
     const id = await createPublishedLocation(host, "29.18-L Crew Size", { capacity: 50 });
 
-    const withCapacity = await request(app).get("/v1/locations?capacity_min=10&pageSize=100");
+    const withCapacity = await request(app).get("/v1/locations?capacity_min=10&pageSize=60");
     expect(withCapacity.status).toBe(200);
     expect((withCapacity.body.data as { id: string }[]).some((l) => l.id === id)).toBe(true);
 
     expect((await patchLocation(host, id, { capacity: null })).status).toBe(200);
 
-    const without = await request(app).get("/v1/locations?capacity_min=10&pageSize=100");
+    const without = await request(app).get("/v1/locations?capacity_min=10&pageSize=60");
     expect((without.body.data as { id: string }[]).some((l) => l.id === id)).toBe(false);
     // …but it is still published and still findable without that filter.
-    const unfiltered = await request(app).get("/v1/locations?pageSize=100");
+    const unfiltered = await request(app).get("/v1/locations?pageSize=60");
     expect((unfiltered.body.data as { id: string }[]).some((l) => l.id === id)).toBe(true);
   });
 
@@ -331,7 +331,7 @@ describe("Phase 29.18-L: content updates on a published listing", () => {
 
   it("GET /v1/admin/locations still carries no categories, media or booking_options", async () => {
     const id = await createPublishedLocation(host, "29.18-L Admin Payload", { category_ids: [studio!] });
-    const res = await request(app).get("/v1/admin/locations?pageSize=100").set(authHeader(admin));
+    const res = await request(app).get("/v1/admin/locations?pageSize=60").set(authHeader(admin));
     expect(res.status).toBe(200);
 
     const row = (res.body.data as Record<string, unknown>[]).find((r) => r.id === id);

@@ -4,7 +4,7 @@ import { adminClient } from "../../lib/supabase";
 import { emailOf } from "../email/context";
 import { queueEmail } from "../email/outbox.service";
 import type { EmailTemplate } from "../email/templates";
-import { notifyBookingPush } from "../notifications/notification.service";
+import { copyFor, notifyBookingPush } from "../notifications/notification.service";
 import { scheduleRingNudge } from "../notifications/ring.service";
 import { smtpCredentials } from "../outreach/channels.service";
 import { SMS_FOR_EMAIL } from "../sms/content";
@@ -47,8 +47,8 @@ export async function scheduleHostReminders(bookingId: string): Promise<void> {
 }
 
 async function sendHostReminder(row: { id: string; booking_id: string; step: number }, triggeredBy: string | null): Promise<"sent" | "skipped"> {
-  const { data } = await adminClient.from("bookings").select("status, booking_code, location:locations(host_id)").eq("id", row.booking_id).maybeSingle();
-  const b = data as unknown as { status: string; booking_code: string; location: { host_id: string } | null } | null;
+  const { data } = await adminClient.from("bookings").select("status, booking_code, pricing_status, location:locations(host_id)").eq("id", row.booking_id).maybeSingle();
+  const b = data as unknown as { status: string; booking_code: string; pricing_status: string | null; location: { host_id: string } | null } | null;
   if (!b || b.status !== "requested" || !b.location) {
     await adminClient
       .from("booking_scheduled_messages")
@@ -71,8 +71,7 @@ async function sendHostReminder(row: { id: string; booking_id: string; step: num
     userId: b.location.host_id,
     bookingId: row.booking_id,
     type: "booking_request_received",
-    title: "A booker is waiting for you",
-    body: "Please accept or decline the booking request.",
+    ...(await copyFor(row.booking_id, { kind: "host_waiting", priceRequest: b.pricing_status === "awaiting_quote" })),
     sourceEventId: key,
     triggeredBy,
   });
@@ -133,7 +132,7 @@ interface MessageDef {
   label: string;
   description: string;
   email: EmailTemplate;
-  /** Push copy (generic, like every push: the details are read in the app). Null = no push for this. */
+  /** Push copy when there's no detailed wording for it (see adminPushCopy). Null = no push for this. */
   push: { title: string; body: string } | null;
   /** When it makes sense; otherwise the reason it can't be sent. */
   when: (b: BookingFacts) => string | null;
@@ -233,6 +232,18 @@ const MESSAGES: MessageDef[] = [
     when: (b) => (b.status === "cancelled" ? null : "Only for cancelled bookings."),
   },
 ];
+
+/** The detailed words (place, slot) for a resent push, where the event has them; else the fixed copy. */
+async function adminPushCopy(bookingId: string, def: MessageDef, userId: string): Promise<{ title: string; body: string }> {
+  const fixed = def.push ?? { title: "", body: "" };
+  if (def.key === "confirmation") return copyFor(bookingId, { kind: "confirmed" });
+  if (def.key === "cancellation") return copyFor(bookingId, { kind: "cancelled", recipientId: userId, role: def.audience === "host" ? "host" : "booker" });
+  if (def.key === "request_reminder") {
+    const { data } = await adminClient.from("bookings").select("pricing_status").eq("id", bookingId).maybeSingle();
+    return copyFor(bookingId, { kind: "host_waiting", priceRequest: data?.pricing_status === "awaiting_quote" });
+  }
+  return fixed;
+}
 
 async function facts(bookingId: string): Promise<BookingFacts> {
   const { data } = await adminClient.from("bookings").select("id, status, booker_id, location:locations(host_id)").eq("id", bookingId).maybeSingle();
@@ -373,8 +384,7 @@ export async function sendBookingMessage(input: {
       userId,
       bookingId: input.bookingId,
       type: def.audience === "host" && def.key === "request_reminder" ? "booking_request_received" : "booking_updated",
-      title: def.push.title,
-      body: def.push.body,
+      ...(await adminPushCopy(input.bookingId, def, userId)),
       sourceEventId: key,
       triggeredBy: input.actorId,
     });
