@@ -69,6 +69,22 @@ import {
   hostRequestIdParamSchema,
   updateHostRequestSchema,
 } from "../src/modules/hostRequests/hostRequests.schema";
+import {
+  adminTicketsQuerySchema,
+  articleInputSchema,
+  articleUpdateSchema,
+  attachmentUploadSchema,
+  categoryInputSchema,
+  categoryUpdateSchema,
+  idParamSchema as supportIdParamSchema,
+  savedReplyInputSchema,
+  savedReplyUpdateSchema,
+  supportSettingsSchema,
+  teamMessageSchema,
+  topicInputSchema,
+  topicUpdateSchema,
+  updateTicketSchema as updateSupportTicketSchema,
+} from "../src/modules/support/support.schema";
 import { earningStateSchema, hostIdParamSchema, listPayoutsQuerySchema, recordPayoutSchema } from "../src/modules/payouts/payouts.schema";
 import { revealSchema } from "../src/modules/payouts/payouts.routes";
 import { EMAIL_TEMPLATES } from "../src/modules/email/templates";
@@ -2499,6 +2515,260 @@ registry.registerPath({
   security,
   request: { params: hostRequestIdParamSchema, body: jsonBody(updateHostRequestSchema) },
   responses: { "200": okResponse(adminHostRequestSchema), "409": { description: "Withdrawn by the person, or they have another open request" }, ...errorResponses },
+});
+
+// -- Help & Support (support.manage) --------------------------------------------------------------
+
+const supportTicketBookingSchema = z
+  .object({ id: z.string().uuid(), ref: z.string(), status: z.string(), place: z.string(), when: z.string() })
+  .nullable();
+const adminSupportTicketSchema = z
+  .object({
+    id: z.string().uuid(),
+    ref: z.string(),
+    topic_id: z.string().uuid().nullable(),
+    topic_title: z.string(),
+    audience: z.enum(["booker", "host"]),
+    booking: supportTicketBookingSchema,
+    subject: z.string(),
+    status: z.enum(["open", "waiting", "resolved"]),
+    last_message_at: z.string(),
+    last_message_preview: z.string(),
+    unread_count: z.number().int(),
+    resolved_at: z.string().nullable(),
+    created_at: z.string(),
+    user_id: z.string().uuid(),
+    priority: z.enum(["normal", "urgent"]),
+    assigned_to: z.object({ id: z.string().uuid(), name: z.string() }).nullable(),
+    source: z.string(),
+    customer: z.object({ id: z.string().uuid(), name: z.string(), email: z.string().nullable(), phone: z.string().nullable() }).nullable(),
+    needs_reply: z.boolean(),
+    last_customer_message_at: z.string().nullable(),
+    last_team_message_at: z.string().nullable(),
+    updated_at: z.string(),
+  })
+  .openapi("AdminSupportTicket");
+const supportAttachmentSchema = z.object({
+  key: z.string(),
+  width: z.number().int().optional(),
+  height: z.number().int().optional(),
+  url: z.string(),
+});
+const adminSupportMessageSchema = z
+  .object({
+    id: z.string().uuid(),
+    ticket_id: z.string().uuid(),
+    author: z.enum(["customer", "team", "system"]),
+    sender_name: z.string().nullable(),
+    sender_id: z.string().uuid().nullable(),
+    body: z.string(),
+    attachments: z.array(supportAttachmentSchema),
+    is_internal: z.boolean(),
+    client_message_id: z.string().nullable(),
+    created_at: z.string(),
+  })
+  .openapi("AdminSupportMessage");
+const supportCustomerSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string(),
+    email: z.string().nullable(),
+    phone: z.string().nullable(),
+    member_since: z.string().nullable(),
+    roles: z.array(z.string()),
+    bookings: z.array(
+      z.object({
+        id: z.string().uuid(),
+        ref: z.string(),
+        status: z.string(),
+        place: z.string(),
+        when: z.string(),
+        total_minor_units: z.number().int(),
+        currency: z.string(),
+        as: z.enum(["booker", "host"]),
+      })
+    ),
+    listings: z.array(z.object({ id: z.string().uuid(), title: z.string(), status: z.string() })),
+    other_tickets: z.array(z.object({ id: z.string().uuid(), ref: z.string(), topic_title: z.string(), status: z.string(), created_at: z.string() })),
+  })
+  .openapi("AdminSupportCustomer");
+const supportSummarySchema = z.object({
+  open: z.number().int(),
+  waiting: z.number().int(),
+  resolved: z.number().int(),
+  urgent: z.number().int(),
+  unassigned: z.number().int(),
+  mine: z.number().int(),
+  needs_reply: z.number().int(),
+});
+const faqCategorySchema = z
+  .object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    title: z.string(),
+    description: z.string().nullable(),
+    icon: z.string(),
+    audience: z.enum(["all", "booker", "host"]),
+    sort_order: z.number().int(),
+    article_count: z.number().int(),
+    is_published: z.boolean(),
+    created_at: z.string(),
+    updated_at: z.string(),
+  })
+  .openapi("AdminFaqCategory");
+const faqArticleSchema = z
+  .object({
+    id: z.string().uuid(),
+    category_id: z.string().uuid(),
+    slug: z.string(),
+    question: z.string(),
+    answer: z.string(),
+    link_label: z.string().nullable(),
+    link_url: z.string().nullable(),
+    audience: z.enum(["all", "booker", "host"]),
+    is_popular: z.boolean(),
+    sort_order: z.number().int(),
+    is_published: z.boolean(),
+    helpful_yes: z.number().int(),
+    helpful_no: z.number().int(),
+    updated_at: z.string(),
+    created_at: z.string(),
+  })
+  .openapi("AdminFaqArticle");
+const supportTopicSchema = z
+  .object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    title: z.string(),
+    description: z.string().nullable(),
+    icon: z.string(),
+    audience: z.enum(["all", "booker", "host"]),
+    booking: z.enum(["none", "optional", "required"]),
+    priority: z.enum(["normal", "urgent"]),
+    sort_order: z.number().int(),
+    suggested_article_ids: z.array(z.string().uuid()),
+    is_active: z.boolean(),
+    created_at: z.string(),
+    updated_at: z.string(),
+  })
+  .openapi("AdminSupportTopic");
+const savedReplySchema = z
+  .object({ id: z.string().uuid(), title: z.string(), body: z.string(), created_at: z.string(), updated_at: z.string() })
+  .openapi("AdminSupportSavedReply");
+const supportSettingsOutSchema = z
+  .object({
+    hours_text: z.string(),
+    reply_time_text: z.string(),
+    auto_reply: z.string(),
+    support_email: z.string(),
+    chat_enabled: z.boolean(),
+    updated_at: z.string(),
+  })
+  .openapi("AdminSupportSettings");
+const deletedSchema = z.object({ id: z.string().uuid(), deleted: z.literal(true) });
+const supportTags = ["Admin", "Support"];
+const supportPath = (method: "get" | "post" | "patch" | "delete", path: string, summary: string, extra: Record<string, unknown>) =>
+  registry.registerPath({ method, path, tags: supportTags, summary: `${summary} (support.manage)`, security, ...extra } as Parameters<typeof registry.registerPath>[0]);
+
+supportPath("get", "/support/summary", "Counts for the support inbox and sidebar", {
+  responses: { "200": okResponse(supportSummarySchema), ...errorResponses },
+});
+supportPath("get", "/support/tickets", "Support chats, urgent first then newest", {
+  request: { query: adminTicketsQuerySchema },
+  responses: { "200": paginatedResponse(adminSupportTicketSchema), ...errorResponses },
+});
+supportPath("get", "/support/tickets/{id}", "One chat with every message (internal notes included) and who the customer is", {
+  request: { params: supportIdParamSchema },
+  responses: {
+    "200": okResponse(z.object({ ticket: adminSupportTicketSchema, messages: z.array(adminSupportMessageSchema), customer: supportCustomerSchema })),
+    ...errorResponses,
+  },
+});
+supportPath("post", "/support/tickets/{id}/messages", "Reply to the customer, or add an internal note", {
+  request: { params: supportIdParamSchema, body: jsonBody(teamMessageSchema) },
+  responses: { "201": createdResponse(adminSupportMessageSchema), ...errorResponses },
+});
+supportPath("post", "/support/tickets/{id}/read", "The team has seen the latest customer message", {
+  request: { params: supportIdParamSchema },
+  responses: { "200": okResponse(z.object({ read: z.boolean() })), ...errorResponses },
+});
+supportPath("patch", "/support/tickets/{id}", "Change status, priority or who is handling it", {
+  request: { params: supportIdParamSchema, body: jsonBody(updateSupportTicketSchema) },
+  responses: { "200": okResponse(adminSupportTicketSchema), ...errorResponses },
+});
+supportPath("get", "/support/assignees", "Team members who can take support chats", {
+  responses: { "200": okResponse(z.array(z.object({ id: z.string().uuid(), name: z.string(), team_role: z.string() }))), ...errorResponses },
+});
+supportPath("post", "/support/attachments", "A signed upload for a photo to send in a reply", {
+  request: { body: jsonBody(attachmentUploadSchema) },
+  responses: {
+    "201": createdResponse(
+      z.object({ key: z.string(), upload_url: z.string(), method: z.literal("PUT"), headers: z.record(z.string()), expires_at: z.string() })
+    ),
+    ...errorResponses,
+  },
+});
+supportPath("get", "/support/categories", "FAQ categories", { responses: { "200": okResponse(z.array(faqCategorySchema)), ...errorResponses } });
+supportPath("post", "/support/categories", "Add an FAQ category", {
+  request: { body: jsonBody(categoryInputSchema) },
+  responses: { "201": createdResponse(faqCategorySchema), "409": { description: "Slug already used" }, ...errorResponses },
+});
+supportPath("patch", "/support/categories/{id}", "Edit an FAQ category", {
+  request: { params: supportIdParamSchema, body: jsonBody(categoryUpdateSchema) },
+  responses: { "200": okResponse(faqCategorySchema), ...errorResponses },
+});
+supportPath("delete", "/support/categories/{id}", "Delete an empty FAQ category", {
+  request: { params: supportIdParamSchema },
+  responses: { "200": okResponse(deletedSchema), ...errorResponses },
+});
+supportPath("get", "/support/articles", "FAQ articles with helpful votes", {
+  request: { query: z.object({ category_id: z.string().uuid().optional() }) },
+  responses: { "200": okResponse(z.array(faqArticleSchema)), ...errorResponses },
+});
+supportPath("post", "/support/articles", "Add an FAQ article", {
+  request: { body: jsonBody(articleInputSchema) },
+  responses: { "201": createdResponse(faqArticleSchema), "409": { description: "Slug already used" }, ...errorResponses },
+});
+supportPath("patch", "/support/articles/{id}", "Edit an FAQ article", {
+  request: { params: supportIdParamSchema, body: jsonBody(articleUpdateSchema) },
+  responses: { "200": okResponse(faqArticleSchema), ...errorResponses },
+});
+supportPath("delete", "/support/articles/{id}", "Delete an FAQ article", {
+  request: { params: supportIdParamSchema },
+  responses: { "200": okResponse(deletedSchema), ...errorResponses },
+});
+supportPath("get", "/support/topics", "Contact reasons", { responses: { "200": okResponse(z.array(supportTopicSchema)), ...errorResponses } });
+supportPath("post", "/support/topics", "Add a contact reason", {
+  request: { body: jsonBody(topicInputSchema) },
+  responses: { "201": createdResponse(supportTopicSchema), "409": { description: "Slug already used" }, ...errorResponses },
+});
+supportPath("patch", "/support/topics/{id}", "Edit a contact reason", {
+  request: { params: supportIdParamSchema, body: jsonBody(topicUpdateSchema) },
+  responses: { "200": okResponse(supportTopicSchema), ...errorResponses },
+});
+supportPath("delete", "/support/topics/{id}", "Delete a contact reason", {
+  request: { params: supportIdParamSchema },
+  responses: { "200": okResponse(deletedSchema), ...errorResponses },
+});
+supportPath("get", "/support/saved-replies", "Saved replies", { responses: { "200": okResponse(z.array(savedReplySchema)), ...errorResponses } });
+supportPath("post", "/support/saved-replies", "Add a saved reply", {
+  request: { body: jsonBody(savedReplyInputSchema) },
+  responses: { "201": createdResponse(savedReplySchema), ...errorResponses },
+});
+supportPath("patch", "/support/saved-replies/{id}", "Edit a saved reply", {
+  request: { params: supportIdParamSchema, body: jsonBody(savedReplyUpdateSchema) },
+  responses: { "200": okResponse(savedReplySchema), ...errorResponses },
+});
+supportPath("delete", "/support/saved-replies/{id}", "Delete a saved reply", {
+  request: { params: supportIdParamSchema },
+  responses: { "200": okResponse(deletedSchema), ...errorResponses },
+});
+supportPath("get", "/support/settings", "Hours, automatic reply, support email and chat on/off", {
+  responses: { "200": okResponse(supportSettingsOutSchema), ...errorResponses },
+});
+supportPath("patch", "/support/settings", "Change hours, automatic reply, support email or pause chat", {
+  request: { body: jsonBody(supportSettingsSchema) },
+  responses: { "200": okResponse(supportSettingsOutSchema), ...errorResponses },
 });
 
 // -- Email log (transactional emails) -------------------------------------------------------------
