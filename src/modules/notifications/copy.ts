@@ -42,7 +42,7 @@ export type BookingEvent =
   | { kind: "request_received" }
   | { kind: "quote_requested" }
   | { kind: "quote_ready" }
-  | { kind: "confirmed" }
+  | { kind: "confirmed"; paid?: string | null }
   | { kind: "declined" }
   | { kind: "cancelled"; recipientId: string; role: "booker" | "host" }
   | { kind: "payment_success"; amount: string | null }
@@ -164,7 +164,9 @@ export function bookingCopy(event: BookingEvent, f: BookingFacts | null): Copy {
     case "confirmed":
       return {
         title: "Booking confirmed",
-        body: `Your booking ${atOn(f)} is confirmed. Your pass and booking code ${f.ref} are in the app.`,
+        body: event.paid
+          ? `Your booking ${atOn(f)} is confirmed and ${event.paid} is paid. Your pass and booking code ${f.ref} are in the app.`
+          : `Your booking ${atOn(f)} is confirmed. Your pass and booking code ${f.ref} are in the app.`,
       };
     case "declined":
       return {

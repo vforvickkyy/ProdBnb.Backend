@@ -794,11 +794,9 @@ export async function createBooking(
   // `requested`/`confirmed` here, it still reserves the slot through the exclusion constraint, and
   // `initiatePayment` still accepts it. Only host VISIBILITY and the host NOTIFICATION moved.
   trackServerEvent(bookerId, "booking created", { ...analyticsProps(booking), instant: booking.status === "confirmed" });
-  if (booking.status === "confirmed") {
-    // instant_booking_enabled skipped host approval -- the booker should
-    // still be told their booking is confirmed.
-    await notifyBookingConfirmed(bookerId, booking.id);
-  }
+  // An instant booking is confirmed here but NOT announced: the booker is on the payment screen and
+  // hasn't paid. "Booking confirmed" goes out when the payment settles (notifyPaymentSuccess), and
+  // an unpaid hold expires on its own.
 
   return booking;
 }

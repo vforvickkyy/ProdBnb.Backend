@@ -94,6 +94,8 @@ export async function smsVarsFor(template: string, data: Data): Promise<SmsVars 
       const b = await loadBooking(str(data.bookingId));
       if (!b) return null;
       if (template === "host_booking_reminder" && b.status !== "confirmed") return null;
+      // An instant booking is already confirmed: the host gets "new booking", not "accept or decline".
+      if (template === "host_booking_request" && b.status !== "requested") return null;
       return bookingVars(b, true);
     }
     case "host_booking_confirmed": {

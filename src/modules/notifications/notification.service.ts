@@ -84,6 +84,8 @@ interface NotifyParams {
   sourceEventId: string;
   /** Someone on the team who sent it by hand (messages-sent timeline); absent when automatic. */
   triggeredBy?: string | null;
+  /** False = in the in-app list (and its email) only, no push: another push already says it. */
+  push?: boolean;
 }
 
 /**
@@ -119,7 +121,9 @@ async function notify(params: NotifyParams): Promise<void> {
     throw error;
   }
 
-  await deliverPush(data as NotificationDetail);
+  if (params.push !== false) {
+    await deliverPush(data as NotificationDetail);
+  }
 }
 
 /**
@@ -503,8 +507,12 @@ export async function notifyQuoteReady(bookerId: string, bookingId: string): Pro
   });
 }
 
-export async function notifyBookingConfirmed(bookerId: string, bookingId: string): Promise<void> {
-  await notifyBookingConfirmedBooker(bookerId, bookingId);
+/**
+ * The booking is confirmed. For an instant booking or an accepted price this is called when the
+ * payment settles (never at creation: the booker hasn't paid yet), with the amount paid.
+ */
+export async function notifyBookingConfirmed(bookerId: string, bookingId: string, paid: string | null = null): Promise<void> {
+  await notifyBookingConfirmedBooker(bookerId, bookingId, paid);
   // Instant bookings: the host hears about it too (the template skips bookings the host accepted).
   const { data } = await adminClient.from("bookings").select("location:locations(host_id)").eq("id", bookingId).maybeSingle();
   const hostId = (data as { location?: { host_id?: string } } | null)?.location?.host_id;
@@ -513,8 +521,8 @@ export async function notifyBookingConfirmed(bookerId: string, bookingId: string
   }
 }
 
-async function notifyBookingConfirmedBooker(bookerId: string, bookingId: string): Promise<void> {
-  const copy = await copyFor(bookingId, { kind: "confirmed" });
+async function notifyBookingConfirmedBooker(bookerId: string, bookingId: string, paid: string | null): Promise<void> {
+  const copy = await copyFor(bookingId, { kind: "confirmed", paid });
   return safeNotify({
     userId: bookerId,
     type: "booking_confirmed",
@@ -552,18 +560,30 @@ export async function notifyBookingCancelled(recipientId: string, bookingId: str
   });
 }
 
+/**
+ * The booker paid. When that payment is what confirms the booking (an instant booking, or a price
+ * the host sent), the booker gets ONE push, "Booking confirmed ... ₹X is paid", plus the
+ * confirmation email; the payment itself goes in the in-app list and its receipt email without a
+ * second push. For a request still waiting for the host, the payment push says so.
+ */
 export async function notifyPaymentSuccess(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
-  const copy = await copyFor(bookingId, { kind: "payment_success", amount: await paymentAmount(paymentId) });
-  return safeNotify({
+  const amount = await paymentAmount(paymentId);
+  const facts = await loadBookingFacts(bookingId);
+  const confirmsBooking = facts?.status === "confirmed";
+  await safeNotify({
     userId: bookerId,
     type: "payment_success",
-    ...copy,
+    ...bookingCopy({ kind: "payment_success", amount }, facts),
     entityType: "booking",
     entityId: bookingId,
     data: { payment_id: paymentId },
     sourceEventId: `payment:${paymentId}:payment_success`,
     email: { template: "payment_success", data: { bookingId, paymentId } },
+    push: !confirmsBooking,
   });
+  if (confirmsBooking) {
+    await notifyBookingConfirmed(bookerId, bookingId, amount);
+  }
 }
 
 export async function notifyPaymentFailed(bookerId: string, bookingId: string, paymentId: string): Promise<void> {

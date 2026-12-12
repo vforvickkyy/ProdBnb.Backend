@@ -215,14 +215,33 @@ describe("notifications", () => {
       expect(bookerNotifs.some((n: { entity_id: string }) => n.entity_id === booking.id)).toBe(true);
     });
 
-    it("an instant-booking location fires booking_confirmed (booker) at creation, and booking_request_received (host) once paid", async () => {
+    it("an instant booking says nothing until it's paid, then one 'Booking confirmed' push to the booker and 'new booking' to the host", async () => {
       const locationId = await createBookableLocation(host, { instant: true });
-      const booking = await createBooking(booker, locationId);
+      await request(app).post("/v1/devices").set(authHeader(booker)).send({ device_token: `tok-instant-${Date.now()}`, platform: "ios" });
+      const booking = await createBooking(booker, locationId, { settle: false });
 
-      const hostNotifs = await notificationsFor(host, "booking_request_received");
-      expect(hostNotifs.some((n: { entity_id: string }) => n.entity_id === booking.id)).toBe(true);
-      const bookerNotifs = await notificationsFor(booker, "booking_confirmed");
-      expect(bookerNotifs.some((n: { entity_id: string }) => n.entity_id === booking.id)).toBe(true);
+      // On the payment screen: nothing yet, for either side.
+      expect((await notificationsFor(booker)).some((n: { entity_id: string }) => n.entity_id === booking.id)).toBe(false);
+      expect((await notificationsFor(host)).some((n: { entity_id: string }) => n.entity_id === booking.id)).toBe(false);
+
+      await settlePayment(booker, booking.id);
+
+      const confirmed = (await notificationsFor(booker, "booking_confirmed")).find((n: { entity_id: string }) => n.entity_id === booking.id);
+      expect(confirmed).toBeDefined();
+      expect(confirmed.body).toMatch(/is confirmed and ₹[0-9,.]+ is paid/);
+      const paid = (await notificationsFor(booker, "payment_success")).find((n: { entity_id: string }) => n.entity_id === booking.id);
+      expect(paid).toBeDefined(); // in the list...
+
+      const attemptsFor = async (id: string) => {
+        const { data, error } = await adminClient.from("notification_delivery_attempts").select("id").eq("notification_id", id);
+        if (error) throw error;
+        return data ?? [];
+      };
+      expect((await attemptsFor(paid.id)).length).toBe(0); // ...but no second push
+      expect((await attemptsFor(confirmed.id)).length).toBeGreaterThan(0);
+
+      const hostNote = (await notificationsFor(host, "booking_request_received")).find((n: { entity_id: string }) => n.entity_id === booking.id);
+      expect(hostNote.title).toMatch(/^New booking at /);
     });
 
     it("rejectBooking notifies the booker with booking_declined", async () => {
