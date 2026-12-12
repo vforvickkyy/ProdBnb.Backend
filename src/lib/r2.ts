@@ -2,6 +2,7 @@ import {
   CORSRule,
   DeleteObjectCommand,
   GetBucketCorsCommand,
+  GetObjectCommand,
   HeadBucketCommand,
   HeadObjectCommand,
   PutBucketCorsCommand,
@@ -60,6 +61,14 @@ export async function presignUpload(key: string, contentType: string, contentLen
 }
 
 /** Server-side upload of a small object the backend already holds (profile photos). */
+/**
+ * A short-lived signed link to read one private object (support photos), so it can't be passed
+ * around for long or guessed. One hour by default.
+ */
+export async function presignDownload(key: string, expiresIn = 3600): Promise<string> {
+  return getSignedUrl(client, new GetObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }), { expiresIn });
+}
+
 export async function putObject(key: string, body: Buffer, contentType: string): Promise<void> {
   await client.send(
     new PutObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key, Body: body, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable" })

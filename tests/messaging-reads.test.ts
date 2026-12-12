@@ -813,14 +813,15 @@ describe("Phase 27-7: read / unread messaging state", () => {
 
     it("no read.updated event exists anywhere, and no new realtime.send() caller was added", () => {
       if (!container) return;
-      // Exactly one function calls realtime.send(): the Phase 27-6 publisher.
+      // Only the known publishers call realtime.send(): the Phase 27-6 message publisher and the two
+      // Help & Support triggers (December 2026), which use their own `support:*` topics.
       expect(
         sql(
           `select coalesce(string_agg(p.proname, ',' order by p.proname), '') from pg_proc p
              join pg_namespace n on n.oid = p.pronamespace
             where n.nspname = 'public' and p.prosrc like '%realtime.send%';`
         )
-      ).toBe("broadcast_message_created");
+      ).toBe("broadcast_message_created,broadcast_support_message,broadcast_support_ticket");
       expect(
         sql(
           `select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -835,8 +836,8 @@ describe("Phase 27-7: read / unread messaging state", () => {
         sql(`select count(*) from pg_policies where schemaname='realtime' and tablename='messages' and cmd <> 'SELECT';`)
       ).toBe("0");
       expect(
-        sql(`select coalesce(string_agg(policyname, ','), '') from pg_policies where schemaname='realtime' and tablename='messages';`)
-      ).toBe("messaging_broadcast_participant_select");
+        sql(`select coalesce(string_agg(policyname, ',' order by policyname), '') from pg_policies where schemaname='realtime' and tablename='messages';`)
+      ).toBe("messaging_broadcast_participant_select,support_broadcast_select");
     });
 
     it("the supabase_realtime publication is still empty and messages still has its two triggers", () => {

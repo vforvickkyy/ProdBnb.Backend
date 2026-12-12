@@ -21,6 +21,9 @@ export const notificationTypeSchema = z.enum([
   // Admin Console 2: announcements and direct messages sent from the Admin Console. Hidden from
   // GET /v1/notifications unless the client declares support (see notification.controller.ts).
   "announcement",
+  // Help & Support: the team answered a support chat. Hidden from GET /v1/notifications unless the
+  // client declares the "support" capability, like announcements.
+  "support_reply",
 ]);
 export type NotificationType = z.infer<typeof notificationTypeSchema>;
 
@@ -31,7 +34,7 @@ export type NotificationType = z.infer<typeof notificationTypeSchema>;
  * Kept as its own schema rather than an inline union so that widening it is a
  * single edit in one place that the database constraint can be diffed against.
  */
-export const notificationEntityTypeSchema = z.enum(["booking", "conversation", "announcement"]);
+export const notificationEntityTypeSchema = z.enum(["booking", "conversation", "announcement", "support_ticket"]);
 export type NotificationEntityType = z.infer<typeof notificationEntityTypeSchema>;
 
 export const notificationIdParamSchema = z.object({ id: uuid });

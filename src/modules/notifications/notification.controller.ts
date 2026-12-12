@@ -16,6 +16,7 @@ export async function getNotifications(req: Request, res: Response): Promise<voi
   const query = req.valid!.query as ListNotificationsQuery;
   const { data, total } = await listNotifications(req.supabase!, query, {
     includeAnnouncements: clientInfo(req).capabilities.has("announcements"),
+    includeSupport: clientInfo(req).capabilities.has("support"),
   });
   ok(res, data, 200, { page: query.page, pageSize: query.pageSize, total });
 }
@@ -54,6 +55,7 @@ export async function deleteAllNotificationsHandler(req: Request, res: Response)
   const count = await clearAllNotifications(req.supabase!, req.user!.id, {
     before: query.before,
     includeAnnouncements: clientInfo(req).capabilities.has("announcements"),
+    includeSupport: clientInfo(req).capabilities.has("support"),
   });
   ok(res, { cleared: count });
 }

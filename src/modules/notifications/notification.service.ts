@@ -51,6 +51,7 @@ const TYPE_CATEGORY: Record<NotificationType, PreferenceCategory> = {
   refund_processed: "payment",
   new_message: "message",
   announcement: "announcement",
+  support_reply: "message",
 };
 
 interface NotifyParams {
@@ -356,6 +357,9 @@ export function pushPresentationFor(notification: Pick<NotificationDetail, "type
   if (notification.entity_type === "conversation") {
     return { threadId: notification.entity_id, category: "PRODBNB_MESSAGE", interruptionLevel: null };
   }
+  if (notification.entity_type === "support_ticket") {
+    return { threadId: `support-${notification.entity_id}`, category: null, interruptionLevel: null };
+  }
   if (notification.entity_type === "booking") {
     return {
       threadId: `booking-${notification.entity_id}`,
@@ -401,11 +405,30 @@ function pushDataFor(notification: NotificationDetail): Record<string, string> {
     if (typeof link === "string") {
       data.prodbnb_link_url = link;
     }
+  } else if (notification.entity_type === "support_ticket") {
+    data.prodbnb_support_ticket_id = notification.entity_id;
   } else {
     data.prodbnb_booking_id = notification.entity_id;
   }
 
   return data;
+}
+
+/**
+ * Types an older client can't read. The iOS build in the field rejects the WHOLE list if it meets
+ * a type it does not know, so newer types are listed (and cleared) only for clients that say they
+ * understand them through `X-ProdBnb-Capabilities`.
+ */
+export interface TypeVisibility {
+  includeAnnouncements?: boolean;
+  includeSupport?: boolean;
+}
+
+function hiddenTypes(options: TypeVisibility): NotificationType[] {
+  const hidden: NotificationType[] = [];
+  if (!options.includeAnnouncements) hidden.push("announcement");
+  if (!options.includeSupport) hidden.push("support_reply");
+  return hidden;
 }
 
 /** Wraps `notify()` so a notification failure can never fail its caller. */
@@ -744,7 +767,7 @@ export interface PaginatedNotifications {
 export async function listNotifications(
   supabase: SupabaseClient,
   query: ListNotificationsQuery,
-  options: { includeAnnouncements?: boolean } = {}
+  options: TypeVisibility = {}
 ): Promise<PaginatedNotifications> {
   const from = (query.page - 1) * query.pageSize;
   const to = from + query.pageSize - 1;
@@ -760,8 +783,9 @@ export async function listNotifications(
   // Admin Console 2: the iOS build in the field rejects the WHOLE list if it meets a type it does
   // not know (NotificationDTO.toNotification throws). Announcements are therefore only listed --
   // and only counted in the badge -- for a client that says it understands them.
-  if (!options.includeAnnouncements) {
-    request = request.neq("type", "announcement");
+  const hidden = hiddenTypes(options);
+  if (hidden.length > 0) {
+    request = request.not("type", "in", `(${hidden.join(",")})`);
   }
 
   const { data, error, count } = await request.order("created_at", { ascending: false }).range(from, to);
@@ -833,7 +857,7 @@ export async function markAllNotificationsRead(supabase: SupabaseClient, userId:
 export async function clearAllNotifications(
   supabase: SupabaseClient,
   userId: string,
-  options: { before?: string; includeAnnouncements?: boolean } = {}
+  options: { before?: string } & TypeVisibility = {}
 ): Promise<number> {
   let request = supabase
     .from("notifications")
@@ -843,8 +867,9 @@ export async function clearAllNotifications(
   if (options.before) {
     request = request.lte("created_at", options.before);
   }
-  if (!options.includeAnnouncements) {
-    request = request.neq("type", "announcement");
+  const hidden = hiddenTypes(options);
+  if (hidden.length > 0) {
+    request = request.not("type", "in", `(${hidden.join(",")})`);
   }
   const { data, error } = await request.select("id");
   if (error) {
@@ -909,4 +934,43 @@ export async function deleteNotification(supabase: SupabaseClient, id: string): 
     // the first and harmless for the second, since nothing was mutated.
     return;
   }
+}
+
+/**
+ * Help & Support: the team answered a chat. The push names the chat, never the reply itself (it
+ * can hold account details), so it is safe on a lock screen. The email waits ten minutes and is
+ * skipped if the person read the reply in the app; one email per ten-minute burst of replies.
+ */
+export async function notifySupportReply(params: {
+  userId: string;
+  ticketId: string;
+  ref: string;
+  topicTitle: string;
+  messageId: string;
+  body: string;
+}): Promise<void> {
+  const topic = params.topicTitle.trim() || "your question";
+  try {
+    await notify({
+      userId: params.userId,
+      type: "support_reply",
+      title: `Support replied · ${params.ref}`,
+      body: `We replied to your chat about ${topic.charAt(0).toLowerCase()}${topic.slice(1)}. Tap to read it.`,
+      entityType: "support_ticket",
+      entityId: params.ticketId,
+      data: { message_id: params.messageId, ref: params.ref },
+      sourceEventId: `support_message:${params.messageId}:support_reply`,
+    });
+  } catch (err) {
+    console.error(`Failed to notify support reply (ticket=${params.ticketId}):`, err);
+  }
+  const bucket = Math.floor(Date.now() / (10 * 60_000));
+  await queueEmail({
+    userId: params.userId,
+    template: "support_reply",
+    key: `support_ticket:${params.ticketId}:${bucket}:support_reply`,
+    data: { ticketId: params.ticketId },
+    sendAfter: new Date(Date.now() + 10 * 60_000),
+    noSms: true,
+  });
 }

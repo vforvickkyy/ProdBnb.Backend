@@ -392,7 +392,8 @@ describe("Phase 27-6: Realtime message delivery", () => {
       const selectPolicies = sql(
         `select count(*) from pg_policy where polrelid = 'realtime.messages'::regclass and polcmd::text = 'r';`
       );
-      expect(Number(selectPolicies)).toBe(1);
+      // Conversations, plus Help & Support's own `support:*` topics (December 2026).
+      expect(Number(selectPolicies)).toBe(2);
     });
 
     it("an authenticated role cannot INSERT into realtime.messages despite holding the table grant", () => {

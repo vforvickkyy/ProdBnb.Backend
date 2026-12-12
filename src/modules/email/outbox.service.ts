@@ -57,6 +57,8 @@ export interface QueueEmailInput {
   triggeredBy?: string | null;
   /** Leave out the matching text message (the team picked email only). */
   noSms?: boolean;
+  /** Send later instead of now (the job runner picks it up). Used to skip emails read in the app meanwhile. */
+  sendAfter?: Date;
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -98,13 +100,22 @@ export async function queueEmail(input: QueueEmailInput): Promise<void> {
     }
     const { data, error } = await adminClient
       .from("email_outbox")
-      .insert({ user_id: input.userId, to_email: to, template: input.template, idempotency_key: input.key, data: input.data, ...labels })
+      .insert({
+        user_id: input.userId,
+        to_email: to,
+        template: input.template,
+        idempotency_key: input.key,
+        data: input.data,
+        ...(input.sendAfter ? { send_after: input.sendAfter.toISOString() } : {}),
+        ...labels,
+      })
       .select(COLUMNS)
       .single();
     if (error) {
       if (error.code === UNIQUE_VIOLATION) return; // already queued for this event
       throw error;
     }
+    if (input.sendAfter && input.sendAfter.getTime() > Date.now()) return; // the job runner sends it
     await deliver(data as OutboxRow);
   } catch (error) {
     console.error(`Email ${input.template} (${input.key}) not queued:`, error);

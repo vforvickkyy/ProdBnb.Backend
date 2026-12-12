@@ -53,6 +53,8 @@ export const ADMIN_PERMISSIONS = [
   // "Request a callback" from people who want to list a place: see their contact details, call
   // them and track it.
   "host_requests.manage",
+  // Help & Support: answer support chats, edit FAQs, contact reasons, saved replies and hours.
+  "support.manage",
 ] as const;
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
 
@@ -66,7 +68,8 @@ export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
  *                  photos/sections/pricing/timings, catalog + collections, user roles, website
  *                  pages and SEO, coupons, callback requests from would-be hosts
  *  - support    -- bookings and disputes: booking actions, re-checking payments, private messages,
- *                  announcements and direct notifications, incidents, callback requests
+ *                  announcements and direct notifications, incidents, callback requests,
+ *                  support chats and the help centre
  *  - finance    -- money: payments, refunds, analytics, coupons, invoices
  *  - super_admin -- everything, plus the team, platform settings, integrations, sending-channel
  *                  credentials and platform release control
@@ -106,6 +109,7 @@ export const ROLE_PERMISSIONS: Record<TeamRole, readonly AdminPermission[]> = {
     "campaigns.send",
     "incidents.manage",
     "host_requests.manage",
+    "support.manage",
   ],
   finance: [...BASE, "analytics.view", "payments.view", "payments.verify", "payments.refund", "coupons.manage", "invoices.manage"],
 };

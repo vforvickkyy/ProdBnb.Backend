@@ -42,6 +42,8 @@ export const EMAIL_TEMPLATES = [
   "credit_note_document",
   // Account
   "welcome",
+  // Help & Support: the team answered a chat the person hasn't read in the app
+  "support_reply",
   // Sign-in emails (sent straight away by the auth hook; never re-sent: they carry one-time links)
   "auth_signup",
   "auth_recovery",
@@ -531,6 +533,48 @@ async function welcome(recipientId: string): Promise<BuiltEmail | null> {
   ]);
 }
 
+/**
+ * The team answered a support chat. Sent a little after the reply, and only if the person still
+ * hasn't read it in the app; shows every team reply they haven't seen yet (never internal notes).
+ */
+async function supportReply(data: Data, recipientId: string): Promise<BuiltEmail | null> {
+  const ticketId = str(data.ticketId);
+  if (!ticketId) return null;
+  const { data: ticket } = await adminClient
+    .from("support_tickets")
+    .select("id, ref, user_id, topic_title, customer_last_read_at")
+    .eq("id", ticketId)
+    .maybeSingle();
+  if (!ticket || ticket.user_id !== recipientId) return null;
+  let query = adminClient
+    .from("support_messages")
+    .select("body, created_at")
+    .eq("ticket_id", ticketId)
+    .eq("author", "team")
+    .eq("is_internal", false)
+    .order("created_at", { ascending: true })
+    .limit(5);
+  if (ticket.customer_last_read_at) query = query.gt("created_at", ticket.customer_last_read_at as string);
+  const { data: unread } = await query;
+  const replies = (unread ?? []) as { body: string; created_at: string }[];
+  if (replies.length === 0) return null; // already read in the app
+  const person = await personOf(recipientId);
+  const ref = ticket.ref as string;
+  const topic = (ticket.topic_title as string) || "your question";
+  const blocks: Block[] = [
+    { kind: "heading", text: `We replied to your chat` },
+    { kind: "text", text: `Hi ${person.first_name}, here's our reply about ${topic.toLowerCase()} (${ref}).` },
+  ];
+  for (const reply of replies) {
+    blocks.push({ kind: "note", text: reply.body.length > 1200 ? `${reply.body.slice(0, 1200)}…` : reply.body });
+  }
+  blocks.push(
+    { kind: "button", label: "Open the chat", url: siteUrl(`/account/support/${ticketId}`) },
+    { kind: "text", muted: true, text: "Reply in the app or on the website so the whole conversation stays in one place." }
+  );
+  return page(`${brand()} support replied (${ref})`, replies[replies.length - 1]!.body.slice(0, 90), blocks);
+}
+
 /** Renders a template for its recipient. Null means "don't send" (the moment has passed). */
 export async function buildEmail(template: EmailTemplate, data: Data, recipientId: string): Promise<BuiltEmail | null> {
   switch (template) {
@@ -582,6 +626,8 @@ export async function buildEmail(template: EmailTemplate, data: Data, recipientI
       return documentEmail(template, data);
     case "welcome":
       return welcome(recipientId);
+    case "support_reply":
+      return supportReply(data, recipientId);
     default:
       // Sign-in emails are built and sent by the auth hook only.
       return null;
