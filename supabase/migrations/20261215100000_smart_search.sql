@@ -83,7 +83,7 @@ create policy "location_space_types_write_via_location_owner"
 insert into public.space_types (name, group_name, position, synonyms) values
   -- Ready-made sets
   ('Court room',         'Sets',        10, array['courtroom','court room set','court set','court','adalat','judge room']),
-  ('Railway station',    'Sets',        20, array['railway','train station','railway platform','platform','station set','railway set','train']),
+  ('Railway station',    'Sets',        20, array['railway','train station','railway platform','platform','railway set','train']),
   ('Police station',     'Sets',        30, array['police station set','police set','thana','police chowki','police']),
   ('Hospital',           'Sets',        40, array['hospital set','clinic','ward','icu','operation theatre','operation theater','doctor cabin']),
   ('School / classroom', 'Sets',        50, array['school','classroom','class room','school set','college','university']),
@@ -104,7 +104,7 @@ insert into public.space_types (name, group_name, position, synonyms) values
   -- Homes
   ('Villa',              'Homes',      10, array['villas','pool villa','luxury villa']),
   ('Mansion',            'Homes',      20, array['kothi','grand house','luxury house','luxury home','big house']),
-  ('Cottage',            'Homes',      30, array['cabin','wooden cottage','hut','log cabin']),
+  ('Cottage',            'Homes',      30, array['wooden cottage','hut','log cabin']),
   ('Old house',          'Homes',      40, array['heritage house','old home','colonial house','bungalow','old bungalow','vintage house']),
   ('Haveli',             'Homes',      50, array['havelis','havelies','heritage haveli','haweli']),
   ('Mud house',          'Homes',      60, array['kutcha house','kachcha house','mud home','mitti house','mud houses']),
@@ -114,7 +114,7 @@ insert into public.space_types (name, group_name, position, synonyms) values
   -- Commercial
   ('Office',             'Commercial', 10, array['corporate office','office set','coworking','co-working','boardroom','conference room','corporate']),
   ('Shop',               'Commercial', 20, array['store','shop set','kirana','grocery','general store','retail store','showroom']),
-  ('Bazaar / market',    'Commercial', 30, array['bazaar','bazar','market','marketplace','mandi']),
+  ('Bazaar / market',    'Commercial', 30, array['bazaar','bazar','market','marketplace']),
   ('Café',               'Commercial', 40, array['cafe','coffee shop','coffee house']),
   ('Restaurant',         'Commercial', 50, array['dining','diner','dhaba','eatery']),
   ('Bar / pub',          'Commercial', 60, array['bar','pub','lounge','bar set','brewery']),
@@ -129,7 +129,7 @@ insert into public.space_types (name, group_name, position, synonyms) values
   -- Outdoor
   ('Rooftop',            'Outdoor',    10, array['terrace','roof','rooftop terrace','roof top']),
   ('Street',             'Outdoor',    20, array['lane','gali','road','streets','street set']),
-  ('Lawn / garden',      'Outdoor',    30, array['garden','lawn','wedding lawn','park']),
+  ('Lawn / garden',      'Outdoor',    30, array['garden','lawn','wedding lawn']),
   ('Forest',             'Outdoor',    40, array['woods','jungle','pine forest','forest campsite','campsite']),
   ('Lake / river',       'Outdoor',    50, array['lake','river','ghat','riverside','waterfront','lakeside']),
   ('Event venue',        'Outdoor',    60, array['banquet','wedding venue','event hall','banquet hall']);
