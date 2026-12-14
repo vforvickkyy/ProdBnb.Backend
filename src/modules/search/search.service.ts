@@ -1,4 +1,5 @@
 import { anonClient } from "../../lib/supabase";
+import { env } from "../../config/env";
 import { publicUrlFor } from "../../lib/r2";
 import { APPROXIMATE_RADIUS_M, CatalogRef } from "../locations/locations.service";
 import { SearchLocationsQuery } from "./search.schema";
@@ -163,6 +164,32 @@ export async function listCityPages(): Promise<CityPage[]> {
  * title, city or area is spelled close to the words -- smart search's second try when nothing matched.
  */
 export async function searchLocations(query: SearchLocationsQuery & { fuzzy?: boolean }): Promise<SearchResult> {
+  // The same search again within a few seconds (a refresh, going back, the website and an app asking at
+  // once, smart search's own probes) is answered from memory; two identical searches at the same moment
+  // share one database call. Tests always ask the database, since they change listings between searches.
+  if (env.NODE_ENV === "test") return runSearch(query);
+  const key = JSON.stringify(query, Object.keys(query).sort());
+  const now = Date.now();
+  const hit = resultCache.get(key);
+  if (hit && now - hit.at < RESULT_TTL_MS) return hit.result;
+  const pending = runSearch(query);
+  resultCache.set(key, { at: now, result: pending });
+  pending.catch(() => resultCache.delete(key));
+  if (resultCache.size > RESULT_CACHE_MAX) {
+    for (const [k, v] of resultCache) {
+      if (now - v.at >= RESULT_TTL_MS || resultCache.size > RESULT_CACHE_MAX) resultCache.delete(k);
+      if (resultCache.size <= RESULT_CACHE_MAX) break;
+    }
+  }
+  return pending;
+}
+
+/** How long a search result is reused. Short, so a new or changed listing shows up almost at once. */
+const RESULT_TTL_MS = 20_000;
+const RESULT_CACHE_MAX = 300;
+const resultCache = new Map<string, { at: number; result: Promise<SearchResult> }>();
+
+async function runSearch(query: SearchLocationsQuery & { fuzzy?: boolean }): Promise<SearchResult> {
   const sort = query.sort ?? "relevant";
 
   const { data, error } = await anonClient.rpc("search_locations", {

@@ -299,13 +299,27 @@ export async function smartSearch(query: SearchLocationsQuery & { q: string }): 
       },
     },
   ];
-  for (const step of steps) {
-    if (result.total > 0) break;
-    if (!step.applies()) continue;
-    attempt = { ...attempt };
-    step.apply();
-    relaxed.push(step.name);
-    result = await probe(attempt);
+  if (result.total === 0) {
+    // Nothing found as asked. Work out every loosened version in order (each step builds on the one before),
+    // ask for all of them at once, and keep the first that finds something: one round trip instead of up to
+    // five one after another.
+    const chain: { attempt: typeof attempt; relaxed: Relaxation[] }[] = [];
+    const sofar: Relaxation[] = [];
+    for (const step of steps) {
+      if (!step.applies()) continue;
+      attempt = { ...attempt };
+      step.apply();
+      sofar.push(step.name);
+      chain.push({ attempt, relaxed: [...sofar] });
+    }
+    const results = await Promise.all(chain.map((c) => probe(c.attempt)));
+    const first = results.findIndex((r) => r.total > 0);
+    const pick = first >= 0 ? first : chain.length - 1;
+    if (pick >= 0) {
+      attempt = chain[pick]!.attempt;
+      result = results[pick]!;
+      relaxed.push(...chain[pick]!.relaxed);
+    }
   }
   // Found only "anywhere": the budget may not have needed dropping. Keep it when that still finds some.
   if (result.total > 0 && relaxed.includes("budget") && relaxed.includes("anywhere")) {
