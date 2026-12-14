@@ -254,6 +254,28 @@ describe("smart search API", () => {
     const res = await request(app).get("/v1/locations").query({ space_type_ids: await typeId("Warehouse"), pageSize: "60" });
     expect(found(res)).toEqual(expect.arrayContaining([ids.chdWarehouse, ids.pricyWarehouse, ids.porWarehouse]));
     expect(found(res)).not.toContain(ids.villa);
+    expect(res.body.meta.understood.space_types).toEqual([{ id: expect.any(String), name: "Warehouse" }]);
+  });
+
+  it("a picked type with a place the app sent (no sentence) loosens the same way, and reports what it used", async () => {
+    const res = await request(app)
+      .get("/v1/locations")
+      .query({ space_type_ids: await typeId("Court room"), lat: "32.24", lng: "77.19", radius_km: "15", price_max: "1000000", pageSize: "60" });
+    expect(res.status).toBe(200);
+    expect(found(res)).toEqual(expect.arrayContaining([ids.mohaliCourt, ids.chdCourt]));
+    expect(res.body.meta.understood).toMatchObject({
+      space_types: [{ name: "Court room" }],
+      place: null,
+      budget: { min_minor_units: null, max_minor_units: 1_000_000 },
+      relaxed: ["wider_area", "anywhere"],
+      area_radius_km: null,
+    });
+  });
+
+  it("reports how wide the circle grew", async () => {
+    const res = await search("Railway station in Shimla");
+    const u = res.body.meta.understood;
+    expect(u.area_radius_km).toBe(u.place.radius_km);
   });
 
   it("suggests types, places and listings while typing", async () => {

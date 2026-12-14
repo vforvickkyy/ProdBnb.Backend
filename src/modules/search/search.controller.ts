@@ -10,8 +10,9 @@ export async function getCityPages(_req: Request, res: Response): Promise<void> 
 
 export async function getSearchResults(req: Request, res: Response): Promise<void> {
   const query = req.valid!.query as SearchLocationsQuery;
-  if (query.q) {
-    const { data, total, understood } = await smartSearch({ ...query, q: query.q });
+  // A sentence, or a picked kind of space, goes through smart search (which loosens an empty search).
+  if (query.q || (query.space_type_ids && query.space_type_ids.length > 0)) {
+    const { data, total, understood } = await smartSearch({ ...query, q: query.q ?? "" });
     ok(res, data, 200, { page: query.page, pageSize: query.pageSize, total, understood });
     return;
   }

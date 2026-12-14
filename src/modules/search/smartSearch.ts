@@ -197,6 +197,8 @@ export interface Understood {
   place: { name: string; latitude: number; longitude: number; radius_km: number; source: "known" | "google" | "near_me" } | null;
   /** "near me" was asked but the app didn't send a position. */
   needs_location: boolean;
+  /** How wide the searched circle ended up, in km (after "wider_area"); null for a map box or "anywhere". */
+  area_radius_km: number | null;
   budget: { min_minor_units: number | null; max_minor_units: number | null } | null;
   capacity_min: number | null;
   sort: string;
@@ -210,7 +212,7 @@ export interface SmartSearchResult extends SearchResult {
 }
 
 export async function smartSearch(query: SearchLocationsQuery & { q: string }): Promise<SmartSearchResult> {
-  const { index } = await getVocab();
+  const { index, spaceTypes } = await getVocab();
   const parsed: ParsedQuery = parseQuery(query.q, index);
 
   // The place, if any, as an area.
@@ -287,7 +289,8 @@ export async function smartSearch(query: SearchLocationsQuery & { q: string }): 
     },
     {
       name: "anywhere",
-      applies: () => place !== null && attempt.lat !== undefined && (typeIds.length > 0 || Boolean(attempt.search)),
+      // A place from the sentence or one the app sent (lat/lng); a map box is left alone.
+      applies: () => attempt.lat !== undefined && attempt.radius_km !== undefined && (typeIds.length > 0 || Boolean(attempt.search)),
       apply: () => {
         attempt.lat = undefined;
         attempt.lng = undefined;
@@ -304,6 +307,16 @@ export async function smartSearch(query: SearchLocationsQuery & { q: string }): 
     relaxed.push(step.name);
     result = await probe(attempt);
   }
+  // Found only "anywhere": the budget may not have needed dropping. Keep it when that still finds some.
+  if (result.total > 0 && relaxed.includes("budget") && relaxed.includes("anywhere")) {
+    const withBudget = { ...attempt, price_min: base.price_min, price_max: base.price_max };
+    const again = await probe(withBudget);
+    if (again.total > 0) {
+      attempt = withBudget;
+      result = again;
+      relaxed.splice(relaxed.indexOf("budget"), 1);
+    }
+  }
   if (query.page > 1 && result.total > 0) result = await searchLocations(attempt);
   // Nothing anywhere even after loosening: report the search as asked, not the loosened one.
   if (result.total === 0) relaxed.length = 0;
@@ -312,20 +325,23 @@ export async function smartSearch(query: SearchLocationsQuery & { q: string }): 
     ...result,
     understood: {
       query: parsed.text,
-      space_types: parsed.spaceTypes.map((t) => ({ id: t.id, name: t.name })),
+      // Every kind of space searched for: read from the sentence or sent as space_type_ids.
+      space_types: typeIds.flatMap((id) => {
+        const t = spaceTypes.find((x) => x.id === id);
+        return t ? [{ id: t.id, name: t.name }] : [];
+      }),
       place:
         place && relaxed.includes("wider_area") && !relaxed.includes("anywhere") && attempt.radius_km
           ? { ...place, radius_km: attempt.radius_km }
           : place,
       needs_location: needsLocation,
+      // The budget and crew size searched with, read from the sentence or sent as filters.
       budget:
-        parsed.budgetMax !== null || parsed.budgetMin !== null
-          ? {
-              min_minor_units: parsed.budgetMin !== null ? parsed.budgetMin * 100 : null,
-              max_minor_units: parsed.budgetMax !== null ? parsed.budgetMax * 100 : null,
-            }
+        base.price_max !== undefined || base.price_min !== undefined
+          ? { min_minor_units: base.price_min ?? null, max_minor_units: base.price_max ?? null }
           : null,
-      capacity_min: parsed.capacityMin,
+      capacity_min: base.capacity_min ?? null,
+      area_radius_km: relaxed.includes("anywhere") ? null : (attempt.radius_km ?? null),
       sort,
       keywords,
       relaxed,
