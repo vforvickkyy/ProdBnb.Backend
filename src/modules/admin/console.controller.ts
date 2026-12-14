@@ -140,13 +140,14 @@ export async function getCatalogHandler(req: Request, res: Response): Promise<vo
 
 export async function postCatalogItemHandler(req: Request, res: Response): Promise<void> {
   const { kind } = req.valid!.params as CatalogKindParam;
-  const { name, description, kind: amenityKind, group_name: groupName, position } = req.valid!.body as CatalogNameInput;
+  const { name, description, kind: amenityKind, group_name: groupName, position, synonyms } = req.valid!.body as CatalogNameInput;
   created(
     res,
     await createCatalogItem(req.user!.id, kind, name, description ?? null, {
       ...(amenityKind !== undefined ? { kind: amenityKind } : {}),
       ...(groupName !== undefined ? { group_name: groupName } : {}),
       ...(position !== undefined ? { position } : {}),
+      ...(synonyms !== undefined ? { synonyms } : {}),
     })
   );
 }

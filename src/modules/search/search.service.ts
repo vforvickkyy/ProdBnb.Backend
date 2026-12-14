@@ -49,6 +49,7 @@ interface SearchLocationRow {
   distance_km: number | null;
   categories: CatalogRef[];
   use_cases: CatalogRef[];
+  space_types: CatalogRef[] | null;
   primary_media_key: string | null;
   starting_price: StartingPrice | null;
   price_on_request: boolean;
@@ -84,6 +85,8 @@ export interface SearchLocationCard {
   props_count: number;
   categories: CatalogRef[];
   use_cases: CatalogRef[];
+  /** The exact kinds of space the host ticked (Court room, Warehouse...). */
+  space_types: CatalogRef[];
   primary_media_url: string | null;
   /** Null for a price-on-request listing. */
   starting_price: StartingPrice | null;
@@ -120,6 +123,7 @@ function toCard(row: SearchLocationRow): SearchLocationCard {
     props_count: row.props_count ?? 0,
     categories: row.categories,
     use_cases: row.use_cases,
+    space_types: row.space_types ?? [],
     primary_media_url: row.primary_media_key ? publicUrlFor(row.primary_media_key) : null,
     // Passed through untouched — the database decided which tier this is, and
     // re-deriving or reformatting it here would create a second source of truth.
@@ -154,7 +158,11 @@ export async function listCityPages(): Promise<CityPage[]> {
   }));
 }
 
-export async function searchLocations(query: SearchLocationsQuery): Promise<SearchResult> {
+/**
+ * One search, exactly as asked. `fuzzy` (internal, never from the query string) also matches listings whose
+ * title, city or area is spelled close to the words -- smart search's second try when nothing matched.
+ */
+export async function searchLocations(query: SearchLocationsQuery & { fuzzy?: boolean }): Promise<SearchResult> {
   const sort = query.sort ?? "relevant";
 
   const { data, error } = await anonClient.rpc("search_locations", {
@@ -186,6 +194,8 @@ export async function searchLocations(query: SearchLocationsQuery): Promise<Sear
     _electricity_included: query.electricity_included ?? null,
     _no_permission: query.no_permission ?? null,
     _has_props: query.has_props ?? null,
+    _space_type_ids: query.space_type_ids && query.space_type_ids.length > 0 ? query.space_type_ids : null,
+    _fuzzy: query.fuzzy ?? false,
   });
 
   if (error) {

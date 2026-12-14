@@ -45,6 +45,7 @@ const LOCATION_DETAIL_SELECT = `
   location_categories ( categories ( id, name ) ),
   location_amenities ( amenities ( id, name, kind, group_name, position ) ),
   location_use_cases ( use_cases ( id, name ) ),
+  location_space_types ( space_types ( id, name ) ),
   location_media ( id, media_type, storage_key, position, metadata, created_at, updated_at ),
   location_pricing ( booking_type, amount_minor_units, currency, is_active, half_day_duration_hours )
 `;
@@ -203,6 +204,8 @@ export interface LocationDetail extends LocationSummary {
   /** The "allowed here" rules the host ticked (outside catering, night shoots...). */
   rules: AmenityRef[];
   use_cases: CatalogRef[];
+  /** The exact kinds of space the host ticked (Court room, Warehouse...). */
+  space_types: CatalogRef[];
   media: PublicMediaItem[];
   host: HostPublicSummary | null;
   /** Bookable types with their prices. Empty for a price-on-request listing (prices are hidden). */
@@ -267,6 +270,7 @@ interface RawLocationDetailRow extends LocationSummary {
   location_categories: { categories: CatalogRef }[];
   location_amenities: { amenities: AmenityRef & { kind: "amenity" | "rule" } }[];
   location_use_cases: { use_cases: CatalogRef }[];
+  location_space_types?: { space_types: CatalogRef }[];
   location_media: RawLocationMediaRow[];
   location_pricing: RawLocationPricingRow[];
 }
@@ -307,8 +311,15 @@ export function publicHost(host: HostPublicSummary | null): HostPublicSummary | 
 }
 
 function flattenDetail(row: RawLocationDetailRow, host: HostPublicSummary | null, viewer: LocationViewer): LocationDetail {
-  const { location_categories, location_amenities, location_use_cases, location_media, location_pricing, ...summary } =
-    row as RawLocationDetailRow;
+  const {
+    location_categories,
+    location_amenities,
+    location_use_cases,
+    location_space_types,
+    location_media,
+    location_pricing,
+    ...summary
+  } = row as RawLocationDetailRow;
   const active = location_pricing.filter((p) => p.is_active);
   const owner = seesEverything(summary, viewer);
   const hidePrices = summary.price_on_request && !owner;
@@ -320,6 +331,7 @@ function flattenDetail(row: RawLocationDetailRow, host: HostPublicSummary | null
     amenities: sortedAmenityRefs(location_amenities, "amenity"),
     rules: sortedAmenityRefs(location_amenities, "rule"),
     use_cases: location_use_cases.map((r) => r.use_cases),
+    space_types: (location_space_types ?? []).map((r) => r.space_types),
     media: location_media.map(toPublicMediaItem).sort((a, b) => a.position - b.position),
     host: owner ? host : publicHost(host),
     // Active pricing only — booking_options is a marketplace/booking-facing
@@ -778,7 +790,7 @@ async function replaceTags(
   const { error: insertError } = await supabase.from(table).insert(rows);
   if (insertError) {
     if (insertError.code === FOREIGN_KEY_VIOLATION) {
-      throw new ValidationError("One or more category/amenity/use-case IDs do not exist.");
+      throw new ValidationError("One or more category/amenity/use-case/space-type IDs do not exist.");
     }
     throw insertError;
   }
@@ -791,7 +803,7 @@ export async function createLocation(
   // automatic ID from the database.
   input: CreateLocationInput & { listing_code?: string }
 ): Promise<LocationDetail> {
-  const { category_ids, amenity_ids, use_case_ids, ...fields } = input;
+  const { category_ids, amenity_ids, use_case_ids, space_type_ids, ...fields } = input;
 
   const { data: createdRow, error } = await supabase
     .from("locations")
@@ -811,6 +823,7 @@ export async function createLocation(
   await replaceTags(supabase, locationId, "location_categories", "category_id", category_ids);
   await replaceTags(supabase, locationId, "location_amenities", "amenity_id", amenity_ids);
   await replaceTags(supabase, locationId, "location_use_cases", "use_case_id", use_case_ids);
+  await replaceTags(supabase, locationId, "location_space_types", "space_type_id", space_type_ids ?? []);
 
   return getLocation(supabase, locationId, { userId: hostId, isAdmin: false });
 }
@@ -835,6 +848,7 @@ export async function updateLocation(
     category_ids,
     amenity_ids,
     use_case_ids,
+    space_type_ids,
     status,
     show_exact_location: showExact,
     listing_code: listingCode,
@@ -928,6 +942,9 @@ export async function updateLocation(
   if (use_case_ids !== undefined) {
     await replaceTags(supabase, locationId, "location_use_cases", "use_case_id", use_case_ids);
   }
+  if (space_type_ids !== undefined) {
+    await replaceTags(supabase, locationId, "location_space_types", "space_type_id", space_type_ids);
+  }
 
   // Admin Console: content edits (not just status) an admin makes to someone else's listing are
   // audited too -- which fields, never their values (a description can be long; the listing itself
@@ -939,6 +956,7 @@ export async function updateLocation(
     ...(category_ids !== undefined ? ["category_ids"] : []),
     ...(amenity_ids !== undefined ? ["amenity_ids"] : []),
     ...(use_case_ids !== undefined ? ["use_case_ids"] : []),
+    ...(space_type_ids !== undefined ? ["space_type_ids"] : []),
   ];
   // The host sent it for review: confirm by email (the team's decision follows in another).
   if (status === "submitted" && !isAdmin && current.status !== "submitted") {

@@ -18,6 +18,14 @@ const flag = z
 export const searchLocationsQuerySchema = z
   .object({
     search: z.string().trim().min(1).max(200).optional(),
+    /**
+     * Smart search: a sentence as a person types it ("court room in Chandigarh under 5000", "best villas").
+     * Read into a space type, place, budget, crew size and order; the answer's `meta.understood` says how.
+     * Explicit filters sent with it win over what the sentence says.
+     */
+    q: z.string().trim().min(1).max(200).optional(),
+    /** Exact kinds of space (`GET /v1/space-types`); a listing matches any of them. */
+    space_type_ids: commaSeparatedUuids(20).optional(),
     city: z.string().trim().min(1).max(120).optional(),
     region: z.string().trim().min(1).max(120).optional(),
     country: z.string().trim().min(1).max(120).optional(),
@@ -93,3 +101,5 @@ export const searchLocationsQuerySchema = z
   });
 
 export type SearchLocationsQuery = z.infer<typeof searchLocationsQuerySchema>;
+
+export const suggestQuerySchema = z.object({ q: z.string().trim().min(1).max(120) }).strict();

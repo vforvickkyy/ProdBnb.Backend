@@ -280,7 +280,7 @@ export type UpdateSettingsInput = z.infer<typeof updateSettingsSchema>;
 
 // -- Catalog -------------------------------------------------------------------
 
-export const catalogKindSchema = z.enum(["categories", "amenities", "use-cases"]);
+export const catalogKindSchema = z.enum(["categories", "amenities", "use-cases", "space-types"]);
 export const catalogKindParamSchema = z.object({ kind: catalogKindSchema });
 export type CatalogKindParam = z.infer<typeof catalogKindParamSchema>;
 export const catalogItemParamSchema = z.object({ kind: catalogKindSchema, itemId: uuid });
@@ -292,6 +292,8 @@ const amenityExtras = {
   kind: z.enum(["amenity", "rule"]).optional(),
   group_name: z.string().trim().max(60).nullable().optional(),
   position: z.number().int().min(0).max(10_000).optional(),
+  /** Space types only: other words people search with ("courtroom", "adalat"). */
+  synonyms: z.array(z.string().trim().min(1).max(60)).max(40).optional(),
 };
 
 export const catalogNameSchema = z
@@ -308,7 +310,8 @@ export const catalogUpdateSchema = z
       d.description !== undefined ||
       d.kind !== undefined ||
       d.group_name !== undefined ||
-      d.position !== undefined,
+      d.position !== undefined ||
+      d.synonyms !== undefined,
     { message: "Provide something to change." }
   );
 export type CatalogUpdateInput = z.infer<typeof catalogUpdateSchema>;

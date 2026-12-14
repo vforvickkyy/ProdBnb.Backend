@@ -4,8 +4,8 @@ import { optionalAuth } from "../../middleware/optionalAuth";
 import { requireRole } from "../../middleware/requireRole";
 import { requirePermission } from "../admin/permissions";
 import { validate } from "../../middleware/validate";
-import { getCityPages, getSearchResults } from "../search/search.controller";
-import { searchLocationsQuerySchema } from "../search/search.schema";
+import { getCityPages, getSearchPlaces, getSearchResults, getSpaceTypes, getSuggestions } from "../search/search.controller";
+import { searchLocationsQuerySchema, suggestQuerySchema } from "../search/search.schema";
 import {
   deleteLocationHandler,
   getAdminLocations,
@@ -33,6 +33,11 @@ locationsRouter.get("/locations", validate({ query: searchLocationsQuerySchema }
 // The cities (and the shoot types in each) that have published listings: what the website's city pages
 // are built from.
 locationsRouter.get("/cities", getCityPages);
+
+// Smart search helpers: suggestions while typing, the kinds of space, and the places search knows.
+locationsRouter.get("/search/suggest", validate({ query: suggestQuerySchema }), getSuggestions);
+locationsRouter.get("/space-types", getSpaceTypes);
+locationsRouter.get("/search/places", getSearchPlaces);
 
 // A host's own listings, any status.
 locationsRouter.get("/me/locations", requireAuth, validate({ query: listLocationsQuerySchema }), getMyLocations);

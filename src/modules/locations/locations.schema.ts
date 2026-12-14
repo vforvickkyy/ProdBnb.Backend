@@ -153,6 +153,8 @@ export const createLocationSchema = z
     category_ids: z.array(uuid).max(20).default([]),
     amenity_ids: z.array(uuid).max(60).default([]),
     use_case_ids: z.array(uuid).max(10).default([]),
+    /** The exact kinds of space (`GET /v1/space-types`): Court room, Warehouse, Villa... */
+    space_type_ids: z.array(uuid).max(10).default([]),
   })
   .strict();
 
@@ -181,6 +183,7 @@ export const updateLocationSchema = z
     category_ids: z.array(uuid).max(20).optional(),
     amenity_ids: z.array(uuid).max(60).optional(),
     use_case_ids: z.array(uuid).max(10).optional(),
+    space_type_ids: z.array(uuid).max(10).optional(),
     status: locationStatusSchema.optional(),
   })
   .strict()

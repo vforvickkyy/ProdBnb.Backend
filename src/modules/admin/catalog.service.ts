@@ -3,24 +3,26 @@ import { CoverUploadAuthorization, CoverUploadRequest, discardCover, presignCove
 import { publicUrlFor } from "../../lib/r2";
 import { adminClient } from "../../lib/supabase";
 import { getLocationCards, LocationCard } from "../locations/locations.service";
+import { forgetVocab } from "../search/smartSearch";
 import { writeAuditLog } from "./audit.service";
 
 /**
- * Catalog management (Admin Console) -- the three lookup tables behind every listing's
- * categories / amenities / use-cases. Until now a new option was "a one-line insert with the
+ * Catalog management (Admin Console) -- the lookup tables behind every listing's
+ * categories / amenities / use-cases / space types (smart search's "what kind of place"). Until now a new option was "a one-line insert with the
  * service-role key" (docs/DATABASE.md, Phase 2); this is that, behind the API, audited.
  *
  * Deletion of an option still attached to a listing is REFUSED rather than cascaded: the join
  * tables' FKs cascade, so a delete would silently strip the tag from every listing that has it.
  * Rename instead, or detach it from those listings first.
  */
-export const CATALOG_KINDS = ["categories", "amenities", "use-cases"] as const;
+export const CATALOG_KINDS = ["categories", "amenities", "use-cases", "space-types"] as const;
 export type CatalogKind = (typeof CATALOG_KINDS)[number];
 
-const TABLES: Record<CatalogKind, { table: "categories" | "amenities" | "use_cases"; join: string; fk: string }> = {
+const TABLES: Record<CatalogKind, { table: "categories" | "amenities" | "use_cases" | "space_types"; join: string; fk: string }> = {
   categories: { table: "categories", join: "location_categories", fk: "category_id" },
   amenities: { table: "amenities", join: "location_amenities", fk: "amenity_id" },
   "use-cases": { table: "use_cases", join: "location_use_cases", fk: "use_case_id" },
+  "space-types": { table: "space_types", join: "location_space_types", fk: "space_type_id" },
 };
 
 export interface AdminCatalogItem {
@@ -34,11 +36,38 @@ export interface AdminCatalogItem {
   kind?: "amenity" | "rule";
   group_name?: string | null;
   position?: number;
+  /** Space types only: other words people search with for this kind of space ("courtroom", "adalat"). */
+  synonyms?: string[];
 }
 
 const BASE_COLUMNS = "id, name, description, cover_storage_key, created_at";
 /** Amenities carry a kind, a group and an order as well. */
-const columnsFor = (kind: CatalogKind): string => (kind === "amenities" ? `${BASE_COLUMNS}, kind, group_name, position` : BASE_COLUMNS);
+/** Space types carry a group, an order and their synonyms. */
+const columnsFor = (kind: CatalogKind): string =>
+  kind === "amenities"
+    ? `${BASE_COLUMNS}, kind, group_name, position`
+    : kind === "space-types"
+      ? `${BASE_COLUMNS}, group_name, position, synonyms`
+      : BASE_COLUMNS;
+
+/** Keeps only the extra fields this kind of item has. */
+function extrasFor(kind: CatalogKind, extras: AmenityExtras): Partial<AmenityExtras> {
+  if (kind === "amenities") {
+    const { kind: k, group_name, position } = extras;
+    return Object.fromEntries(Object.entries({ kind: k, group_name, position }).filter(([, v]) => v !== undefined));
+  }
+  if (kind === "space-types") {
+    const { group_name, position, synonyms } = extras;
+    const cleaned = synonyms ? [...new Set(synonyms.map((w) => w.trim().toLowerCase()).filter(Boolean))] : undefined;
+    return Object.fromEntries(Object.entries({ group_name, position, synonyms: cleaned }).filter(([, v]) => v !== undefined));
+  }
+  return {};
+}
+
+/** A space type changed: smart search reads the new words on its next search here (other servers within 5 minutes). */
+function afterChange(kind: CatalogKind): void {
+  if (kind === "space-types") forgetVocab();
+}
 
 interface CatalogRow {
   id: string;
@@ -49,13 +78,15 @@ interface CatalogRow {
   kind?: "amenity" | "rule";
   group_name?: string | null;
   position?: number;
+  synonyms?: string[] | null;
 }
 
-/** The extra fields an amenity can be created or edited with. */
+/** The extra fields an amenity (kind, group, order) or a space type (group, order, synonyms) can be created or edited with. */
 export interface AmenityExtras {
   kind?: "amenity" | "rule";
   group_name?: string | null;
   position?: number;
+  synonyms?: string[];
 }
 
 function toItem(row: CatalogRow, usage: number): AdminCatalogItem {
@@ -67,6 +98,7 @@ function toItem(row: CatalogRow, usage: number): AdminCatalogItem {
     created_at: row.created_at,
     usage_count: usage,
     ...(row.kind !== undefined ? { kind: row.kind, group_name: row.group_name ?? null, position: row.position ?? 0 } : {}),
+    ...(row.synonyms !== undefined ? { group_name: row.group_name ?? null, position: row.position ?? 0, synonyms: row.synonyms ?? [] } : {}),
   };
 }
 
@@ -86,7 +118,9 @@ export async function listCatalog(kind: CatalogKind): Promise<AdminCatalogItem[]
   const [{ data: items, error }, { data: links, error: linkError }] = await Promise.all([
     kind === "amenities"
       ? adminClient.from(table).select(columnsFor(kind)).order("kind").order("position").order("name")
-      : adminClient.from(table).select(columnsFor(kind)).order("name"),
+      : kind === "space-types"
+        ? adminClient.from(table).select(columnsFor(kind)).order("group_name").order("position").order("name")
+        : adminClient.from(table).select(columnsFor(kind)).order("name"),
     adminClient.from(join).select(fk),
   ]);
   if (error) {
@@ -125,7 +159,7 @@ export async function createCatalogItem(
 ): Promise<AdminCatalogItem> {
   const { data, error } = await adminClient
     .from(TABLES[kind].table)
-    .insert({ name, description, ...(kind === "amenities" ? extras : {}) })
+    .insert({ name, description, ...extrasFor(kind, extras) })
     .select(columnsFor(kind))
     .single();
   if (error) {
@@ -135,6 +169,7 @@ export async function createCatalogItem(
     throw error;
   }
   await writeAuditLog(actorId, "ADMIN_CREATED_CATALOG_ITEM", "catalog_item", (data as unknown as CatalogRow).id, null, { kind, name });
+  afterChange(kind);
   return toItem(data as unknown as CatalogRow, 0);
 }
 
@@ -145,11 +180,10 @@ export async function renameCatalogItem(
   patch: { name?: string; description?: string | null } & AmenityExtras
 ): Promise<AdminCatalogItem> {
   const before = await getItem(kind, id);
-  // kind / group / position only exist on amenities.
-  const { kind: amenityKind, group_name: groupName, position, ...plain } = patch;
-  const update = kind === "amenities" ? patch : plain;
+  // kind / group / position / synonyms only exist on some kinds.
+  const { kind: amenityKind, group_name: groupName, position, synonyms, ...plain } = patch;
+  const update = { ...plain, ...extrasFor(kind, { kind: amenityKind, group_name: groupName, position, synonyms }) };
   const { data, error } = await adminClient.from(TABLES[kind].table).update(update).eq("id", id).select(columnsFor(kind)).single();
-  void amenityKind; void groupName; void position;
   if (error) {
     if (error.code === UNIQUE_VIOLATION) {
       throw new ConflictError(`"${patch.name ?? before.name}" already exists.`);
@@ -162,6 +196,7 @@ export async function renameCatalogItem(
     new_name: patch.name ?? before.name,
     description_changed: patch.description !== undefined,
   });
+  afterChange(kind);
   return toItem(data as unknown as CatalogRow, await usageCount(kind, id));
 }
 
@@ -179,6 +214,7 @@ export async function deleteCatalogItem(actorId: string, kind: CatalogKind, id: 
   }
   await discardCover(item.cover_storage_key);
   await writeAuditLog(actorId, "ADMIN_DELETED_CATALOG_ITEM", "catalog_item", id, null, { kind, name: item.name });
+  afterChange(kind);
 }
 
 // ============================================================================
