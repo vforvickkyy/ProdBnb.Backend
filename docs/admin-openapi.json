@@ -1047,6 +1047,12 @@
               "$ref": "#/components/schemas/CatalogRef"
             }
           },
+          "space_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogRef"
+            }
+          },
           "media": {
             "type": "array",
             "items": {
@@ -1133,6 +1139,7 @@
           "amenities",
           "rules",
           "use_cases",
+          "space_types",
           "media",
           "host",
           "booking_options",
@@ -2599,6 +2606,12 @@
           },
           "position": {
             "type": "integer"
+          },
+          "synonyms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -2913,6 +2926,53 @@
           "expires_at",
           "method",
           "headers"
+        ]
+      },
+      "AdminSearchPlace": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "radius_km": {
+            "type": "number"
+          },
+          "is_active": {
+            "type": "boolean"
+          },
+          "listing_count": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "latitude",
+          "longitude",
+          "radius_km",
+          "is_active",
+          "listing_count",
+          "created_at"
         ]
       },
       "LocationCard": {
@@ -9429,6 +9489,15 @@
                     "maxItems": 10,
                     "default": []
                   },
+                  "space_type_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 10,
+                    "default": []
+                  },
                   "host_id": {
                     "type": "string",
                     "format": "uuid"
@@ -9781,6 +9850,14 @@
                     "maxItems": 60
                   },
                   "use_case_ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "maxItems": 10
+                  },
+                  "space_type_ids": {
                     "type": "array",
                     "items": {
                       "type": "string",
@@ -12273,7 +12350,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -12335,7 +12413,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -12376,6 +12455,15 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 10000
+                  },
+                  "synonyms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "maxItems": 40
                   }
                 },
                 "required": [
@@ -12439,7 +12527,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -12489,6 +12578,15 @@
                     "type": "integer",
                     "minimum": 0,
                     "maximum": 10000
+                  },
+                  "synonyms": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "maxItems": 40
                   }
                 },
                 "additionalProperties": false
@@ -12547,7 +12645,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -13467,7 +13566,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -13567,7 +13667,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -13656,7 +13757,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -13707,6 +13809,317 @@
         }
       }
     },
+    "/search-places": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Catalog"
+        ],
+        "summary": "Places smart search knows, how wide each is, and how many listings are inside",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AdminSearchPlace"
+                      }
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Admin",
+          "Catalog"
+        ],
+        "summary": "Add a place (audited)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "maxItems": 20,
+                    "default": []
+                  },
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "radius_km": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 200
+                  },
+                  "is_active": {
+                    "type": "boolean",
+                    "default": true
+                  }
+                },
+                "required": [
+                  "name",
+                  "latitude",
+                  "longitude",
+                  "radius_km"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminSearchPlace"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/search-places/{placeId}": {
+      "patch": {
+        "tags": [
+          "Admin",
+          "Catalog"
+        ],
+        "summary": "Change a place's name, other names, centre, width or switch it off (audited)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "placeId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "aliases": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 60
+                    },
+                    "maxItems": 20
+                  },
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180
+                  },
+                  "radius_km": {
+                    "type": "number",
+                    "minimum": 1,
+                    "maximum": 200
+                  },
+                  "is_active": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminSearchPlace"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin",
+          "Catalog"
+        ],
+        "summary": "Remove a place (audited)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "placeId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "deleted": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "deleted"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/catalog/{kind}/{itemId}/listings": {
       "get": {
         "tags": [
@@ -13726,7 +14139,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -13838,7 +14252,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,
@@ -13941,7 +14356,8 @@
               "enum": [
                 "categories",
                 "amenities",
-                "use-cases"
+                "use-cases",
+                "space-types"
               ]
             },
             "required": true,

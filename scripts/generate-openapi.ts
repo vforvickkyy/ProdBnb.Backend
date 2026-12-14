@@ -28,6 +28,12 @@ import { existsSync, readFileSync, writeFileSync } from "fs";
 import { join } from "path";
 import { extendZodWithOpenApi, OpenApiGeneratorV3, OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
+import {
+  adminSearchPlaceSchema,
+  searchPlaceCreateSchema,
+  searchPlaceIdParamSchema,
+  searchPlaceUpdateSchema,
+} from "../src/modules/admin/searchPlaces";
 import { bookingActionSchema, bookingIdParamSchema, listBookingsQuerySchema } from "../src/modules/bookings/bookings.schema";
 import { adminListLocationsQuerySchema, locationIdParamSchema } from "../src/modules/locations/locations.schema";
 import { createRefundSchema, paymentIdParamSchema } from "../src/modules/payments/payment.schema";
@@ -467,6 +473,8 @@ const locationDetailSchema = z
     amenities: z.array(amenityRefSchema),
     rules: z.array(amenityRefSchema),
     use_cases: z.array(catalogRefSchema),
+    /** The exact kinds of space ticked (Court room, Warehouse...): smart search's "what type of place". */
+    space_types: z.array(catalogRefSchema),
     media: z.array(publicMediaItemSchema),
     host: hostPublicSummarySchema,
     booking_options: z.array(bookingOptionSchema),
@@ -1148,6 +1156,8 @@ const adminCatalogItemSchema = z
     kind: z.enum(["amenity", "rule"]).optional(),
     group_name: z.string().nullable().optional(),
     position: z.number().int().optional(),
+    /** Space types only: other words people search with ("courtroom", "adalat", "godown"). */
+    synonyms: z.array(z.string()).optional(),
   })
   .openapi("AdminCatalogItem");
 
@@ -1413,6 +1423,43 @@ registry.registerPath({
   security,
   request: { params: catalogItemParamSchema },
   responses: { "200": okResponse(adminCatalogItemSchema), ...errorResponses },
+});
+// -- Search places (smart search areas) --------------------------------------------------------
+const adminSearchPlaceDoc = adminSearchPlaceSchema.openapi("AdminSearchPlace");
+registry.registerPath({
+  method: "get",
+  path: "/search-places",
+  tags: ["Admin", "Catalog"],
+  summary: "Places smart search knows, how wide each is, and how many listings are inside",
+  security,
+  responses: { "200": okResponse(z.array(adminSearchPlaceDoc)), ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/search-places",
+  tags: ["Admin", "Catalog"],
+  summary: "Add a place (audited)",
+  security,
+  request: { body: jsonBody(searchPlaceCreateSchema) },
+  responses: { "201": createdResponse(adminSearchPlaceDoc), ...errorResponses },
+});
+registry.registerPath({
+  method: "patch",
+  path: "/search-places/{placeId}",
+  tags: ["Admin", "Catalog"],
+  summary: "Change a place's name, other names, centre, width or switch it off (audited)",
+  security,
+  request: { params: searchPlaceIdParamSchema, body: jsonBody(searchPlaceUpdateSchema) },
+  responses: { "200": okResponse(adminSearchPlaceDoc), ...errorResponses },
+});
+registry.registerPath({
+  method: "delete",
+  path: "/search-places/{placeId}",
+  tags: ["Admin", "Catalog"],
+  summary: "Remove a place (audited)",
+  security,
+  request: { params: searchPlaceIdParamSchema },
+  responses: { "200": okResponse(z.object({ deleted: z.boolean() })), ...errorResponses },
 });
 registry.registerPath({
   method: "get",

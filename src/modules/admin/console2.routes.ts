@@ -56,6 +56,15 @@ import { adminPayoutsRouter } from "../payouts/payouts.routes";
 import { adminCouponsRouter } from "../coupons/coupons.routes";
 import { adminInvoicesRouter } from "../invoices/invoices.routes";
 import { requirePermission as can } from "./permissions";
+import {
+  deleteSearchPlaceHandler,
+  getSearchPlacesHandler,
+  patchSearchPlaceHandler,
+  postSearchPlaceHandler,
+  searchPlaceCreateSchema,
+  searchPlaceIdParamSchema,
+  searchPlaceUpdateSchema,
+} from "./searchPlaces";
 
 /**
  * Admin Console 2 routes. Mounted INSIDE adminRouter (after its requireAuth + requireRole("admin")
@@ -105,6 +114,18 @@ adminConsole2Router.delete(
   validate({ params: catalogListingParamSchema }),
   deleteCatalogListingHandler
 );
+
+// -- Search places: how wide each place is for smart search ("Chandigarh" = the tricity) -------------
+
+adminConsole2Router.get("/search-places", can("locations.view"), getSearchPlacesHandler);
+adminConsole2Router.post("/search-places", can("catalog.manage"), validate({ body: searchPlaceCreateSchema }), postSearchPlaceHandler);
+adminConsole2Router.patch(
+  "/search-places/:placeId",
+  can("catalog.manage"),
+  validate({ params: searchPlaceIdParamSchema, body: searchPlaceUpdateSchema }),
+  patchSearchPlaceHandler
+);
+adminConsole2Router.delete("/search-places/:placeId", can("catalog.manage"), validate({ params: searchPlaceIdParamSchema }), deleteSearchPlaceHandler);
 
 // -- Collections -----------------------------------------------------------------------------------
 

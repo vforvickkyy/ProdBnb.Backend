@@ -290,3 +290,79 @@ describe("smart search API", () => {
     expect(patch.body.data.space_types.map((t: { name: string }) => t.name)).toEqual(["Court room"]);
   });
 });
+
+// ---------------------------------------------------------------------------------------------------
+// Admin: space types in the catalog, and how wide each place is
+// ---------------------------------------------------------------------------------------------------
+
+describe("smart search admin", () => {
+  let admin: TestUser;
+  let support: TestUser;
+  const placeName = `Testpur ${Date.now()}`;
+
+  beforeAll(async () => {
+    admin = await createTestUser();
+    support = await createTestUser();
+    for (const u of [admin, support]) {
+      const { error } = await adminClient.from("user_roles").insert({ user_id: u.id, role: "admin" });
+      if (error) throw error;
+    }
+    const { error } = await adminClient.from("admin_team_members").update({ team_role: "support" }).eq("user_id", support.id);
+    if (error) throw error;
+  });
+
+  afterAll(async () => {
+    await adminClient.from("search_places").delete().ilike("name", "Testpur%");
+    await adminClient.from("space_types").delete().ilike("name", "Test hangar%");
+    await deleteTestUser(admin.id);
+    await deleteTestUser(support.id);
+  });
+
+  it("adds a space type with its group, order and other words, and search understands it at once", async () => {
+    const res = await request(app)
+      .post("/v1/admin/catalog/space-types")
+      .set(authHeader(admin))
+      .send({ name: "Test hangar", group_name: "Industrial", position: 99, synonyms: ["Plane Shed", "plane shed", " hangar bay "] });
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({ name: "Test hangar", group_name: "Industrial", position: 99, synonyms: ["plane shed", "hangar bay"] });
+
+    const list = await request(app).get("/v1/admin/catalog/space-types").set(authHeader(admin));
+    expect(list.body.data.find((t: { name: string }) => t.name === "Test hangar")).toMatchObject({ usage_count: 0 });
+
+    const search = await request(app).get("/v1/locations").query({ q: "plane shed" });
+    expect(search.body.meta.understood.space_types).toEqual([{ id: res.body.data.id, name: "Test hangar" }]);
+
+    const patch = await request(app)
+      .patch(`/v1/admin/catalog/space-types/${res.body.data.id}`)
+      .set(authHeader(admin))
+      .send({ synonyms: ["aircraft shed"] });
+    expect(patch.status).toBe(200);
+    expect(patch.body.data.synonyms).toEqual(["aircraft shed"]);
+  });
+
+  it("lets the team set how wide a place is; support can look but not change", async () => {
+    const created = await request(app)
+      .post("/v1/admin/search-places")
+      .set(authHeader(admin))
+      .send({ name: placeName, aliases: ["TPR"], latitude: 30.9, longitude: 76.9, radius_km: 18 });
+    expect(created.status).toBe(201);
+    expect(created.body.data).toMatchObject({ name: placeName, aliases: ["tpr"], radius_km: 18, is_active: true, listing_count: expect.any(Number) });
+
+    const asSupport = await request(app).patch(`/v1/admin/search-places/${created.body.data.id}`).set(authHeader(support)).send({ radius_km: 50 });
+    expect(asSupport.status).toBe(403);
+    expect((await request(app).get("/v1/admin/search-places").set(authHeader(support))).status).toBe(200);
+
+    const widened = await request(app).patch(`/v1/admin/search-places/${created.body.data.id}`).set(authHeader(admin)).send({ radius_km: 40 });
+    expect(widened.body.data.radius_km).toBe(40);
+    const search = await request(app).get("/v1/locations").query({ q: "villa in tpr" });
+    expect(search.body.meta.understood.place).toMatchObject({ name: placeName, radius_km: 40 });
+
+    const dup = await request(app)
+      .post("/v1/admin/search-places")
+      .set(authHeader(admin))
+      .send({ name: placeName.toUpperCase(), latitude: 30, longitude: 76, radius_km: 10 });
+    expect(dup.status).toBe(409);
+
+    expect((await request(app).delete(`/v1/admin/search-places/${created.body.data.id}`).set(authHeader(admin))).status).toBe(200);
+  });
+});

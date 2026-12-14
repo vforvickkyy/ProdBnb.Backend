@@ -344,7 +344,7 @@ export const locationIdsSchema = z
 export type LocationIdsInput = z.infer<typeof locationIdsSchema>;
 
 export const catalogListingParamSchema = z.object({
-  kind: z.enum(["categories", "amenities", "use-cases"]),
+  kind: catalogKindSchema,
   itemId: uuid,
   locationId: uuid,
 });
