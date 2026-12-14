@@ -189,13 +189,20 @@ describe("smart search API", () => {
     expect(card.space_types).toEqual([{ id: expect.any(String), name: "Court room" }]);
   });
 
-  it("Courtroom in Manali: nothing there even in a wider area, so it reports the search as asked", async () => {
+  it("Courtroom in Manali: none there even 3x wider, so court rooms from anywhere, and it says so", async () => {
     const res = await search("Courtroom in Manali");
     expect(res.status).toBe(200);
-    // Manali's area tripled (75 km) still has no court room, so the search loosens nothing it can't
-    // and reports the search as asked.
-    expect(found(res)).toEqual([]);
-    expect(res.body.meta.understood.relaxed).toEqual([]);
+    expect(found(res)).toEqual(expect.arrayContaining([ids.mohaliCourt, ids.chdCourt]));
+    expect(found(res)).not.toContain(ids.manaliCafe);
+    expect(res.body.meta.understood.relaxed).toEqual(["wider_area", "anywhere"]);
+    expect(res.body.meta.understood.place).toMatchObject({ name: "Manali" });
+  });
+
+  it("page 2 of a loosened search is loosened the same way", async () => {
+    const res = await search("Courtroom in Manali", { pageSize: "1", page: "2" });
+    expect(res.body.meta.total).toBeGreaterThanOrEqual(2);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.meta.understood.relaxed).toEqual(["wider_area", "anywhere"]);
   });
 
   it("Railway station in Shimla", async () => {

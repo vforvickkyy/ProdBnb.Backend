@@ -184,7 +184,11 @@ async function resolveWithGoogle(text: string): Promise<ResolvedPlace | null> {
 // Search
 // ---------------------------------------------------------------------------------------------------
 
-export type Relaxation = "spelling" | "words" | "wider_area" | "budget";
+/**
+ * What was loosened, in this order: spelling, then the extra words, then a 3x wider area, then the budget,
+ * then the place altogether ("No court rooms near Manali -- showing court rooms elsewhere").
+ */
+export type Relaxation = "spelling" | "words" | "wider_area" | "budget" | "anywhere";
 
 /** What the search understood, for the chips under the search bar. Amounts in paise, like the rest of the API. */
 export interface Understood {
@@ -254,7 +258,10 @@ export async function smartSearch(query: SearchLocationsQuery & { q: string }): 
   // Exact first; then loosen one step at a time while nothing is found (first page only).
   const relaxed: Relaxation[] = [];
   let attempt: SearchLocationsQuery & { fuzzy?: boolean } = { ...base };
-  let result = await searchLocations(attempt);
+  // Which steps are needed is decided on page 1 of the search, so page 2 of a loosened search is loosened
+  // the same way (a later page alone would be empty and look like "nothing found").
+  const probe = (a: typeof attempt) => (query.page === 1 ? searchLocations(a) : searchLocations({ ...a, page: 1, pageSize: 1 }));
+  let result = await probe(attempt);
   const steps: { name: Relaxation; applies: () => boolean; apply: () => void }[] = [
     { name: "spelling", applies: () => Boolean(attempt.search), apply: () => (attempt.fuzzy = true) },
     {
@@ -278,17 +285,26 @@ export async function smartSearch(query: SearchLocationsQuery & { q: string }): 
         attempt.price_min = undefined;
       },
     },
+    {
+      name: "anywhere",
+      applies: () => place !== null && attempt.lat !== undefined && (typeIds.length > 0 || Boolean(attempt.search)),
+      apply: () => {
+        attempt.lat = undefined;
+        attempt.lng = undefined;
+        attempt.radius_km = undefined;
+        if (attempt.sort === "nearest") attempt.sort = "relevant";
+      },
+    },
   ];
-  if (query.page === 1) {
-    for (const step of steps) {
-      if (result.total > 0) break;
-      if (!step.applies()) continue;
-      attempt = { ...attempt };
-      step.apply();
-      relaxed.push(step.name);
-      result = await searchLocations(attempt);
-    }
+  for (const step of steps) {
+    if (result.total > 0) break;
+    if (!step.applies()) continue;
+    attempt = { ...attempt };
+    step.apply();
+    relaxed.push(step.name);
+    result = await probe(attempt);
   }
+  if (query.page > 1 && result.total > 0) result = await searchLocations(attempt);
   // Nothing anywhere even after loosening: report the search as asked, not the loosened one.
   if (result.total === 0) relaxed.length = 0;
 
@@ -297,7 +313,10 @@ export async function smartSearch(query: SearchLocationsQuery & { q: string }): 
     understood: {
       query: parsed.text,
       space_types: parsed.spaceTypes.map((t) => ({ id: t.id, name: t.name })),
-      place: place && relaxed.includes("wider_area") && attempt.radius_km ? { ...place, radius_km: attempt.radius_km } : place,
+      place:
+        place && relaxed.includes("wider_area") && !relaxed.includes("anywhere") && attempt.radius_km
+          ? { ...place, radius_km: attempt.radius_km }
+          : place,
       needs_location: needsLocation,
       budget:
         parsed.budgetMax !== null || parsed.budgetMin !== null
