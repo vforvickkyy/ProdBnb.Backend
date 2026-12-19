@@ -1,3 +1,4 @@
+import { rememberTeamRole, rememberedTeamRole } from "../../lib/authCache";
 import { NextFunction, Request, Response } from "express";
 import { ForbiddenError, UnauthenticatedError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
@@ -136,6 +137,11 @@ export async function getCallerTeamRole(req: Request): Promise<TeamRole | null> 
   if (req.adminTeamRole !== undefined) {
     return req.adminTeamRole;
   }
+  const remembered = rememberedTeamRole(req.user.id);
+  if (isTeamRole(remembered)) {
+    req.adminTeamRole = remembered;
+    return remembered;
+  }
 
   const { data, error } = await adminClient
     .from("admin_team_members")
@@ -147,6 +153,9 @@ export async function getCallerTeamRole(req: Request): Promise<TeamRole | null> 
   }
 
   const role = isTeamRole(data?.team_role) ? data.team_role : null;
+  if (role) {
+    rememberTeamRole(req.user.id, role);
+  }
   req.adminTeamRole = role;
   return role;
 }

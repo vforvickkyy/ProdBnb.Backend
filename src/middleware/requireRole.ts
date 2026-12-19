@@ -1,3 +1,4 @@
+import { rememberRole, rememberedRole } from "../lib/authCache";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { NextFunction, Request, Response } from "express";
 import { ForbiddenError, UnauthenticatedError } from "../errors/AppError";
@@ -12,6 +13,9 @@ export type MarketplaceRole = "booker" | "host" | "admin";
  * second role-checking implementation.
  */
 export async function callerHasRole(supabase: SupabaseClient, userId: string, role: MarketplaceRole): Promise<boolean> {
+  if (rememberedRole(userId, role)) {
+    return true;
+  }
   const { data, error } = await supabase
     .from("user_roles")
     .select("role")
@@ -23,6 +27,9 @@ export async function callerHasRole(supabase: SupabaseClient, userId: string, ro
     throw error;
   }
 
+  if (data !== null) {
+    rememberRole(userId, role);
+  }
   return data !== null;
 }
 

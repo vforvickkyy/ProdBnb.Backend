@@ -1,3 +1,4 @@
+import { forgetAccess } from "../../lib/authCache";
 import { ConflictError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 import { writeAuditLog } from "./audit.service";
@@ -138,6 +139,7 @@ export async function setTeamMember(actorId: string, userId: string, teamRole: T
     translateTeamError(error);
   }
 
+  forgetAccess(userId);
   await writeAuditLog(actorId, "ADMIN_SET_TEAM_ROLE", "user", userId, null, {
     previous_team_role: (previous as string | null) ?? null,
     new_team_role: teamRole,
@@ -166,6 +168,7 @@ export async function removeTeamMember(actorId: string, userId: string): Promise
   if (error) {
     translateTeamError(error);
   }
+  forgetAccess(userId);
   await writeAuditLog(actorId, "ADMIN_REMOVED_TEAM_MEMBER", "user", userId, null, {
     previous_team_role: (previous as string | null) ?? null,
   });

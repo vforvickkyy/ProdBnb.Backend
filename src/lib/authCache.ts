@@ -71,8 +71,54 @@ export function forgetProfileStatus(userId: string): void {
   statuses.delete(userId);
 }
 
+/**
+ * Roles a user is known to hold, remembered briefly so an admin screen that fires several requests at
+ * once doesn't ask the database "is this person an admin, and which kind" again for every one of them.
+ * Only answers that GRANT access are remembered (a role just given works at once); a role taken away
+ * stops working at once on this server (forgetAccess) and within ACCESS_TTL_MS everywhere else.
+ */
+const ACCESS_TTL_MS = 30_000;
+/** Tests change roles straight in the database between requests, so they always ask it. */
+const NO_ACCESS_CACHE = process.env.NODE_ENV === "test";
+const roleGrants = new Map<string, number>();
+const teamRoles = new Map<string, { role: string; until: number }>();
+
+export function rememberedRole(userId: string, role: string): boolean {
+  const until = roleGrants.get(`${userId}|${role}`);
+  if (until === undefined) return false;
+  if (until > Date.now()) return true;
+  roleGrants.delete(`${userId}|${role}`);
+  return false;
+}
+
+export function rememberRole(userId: string, role: string): void {
+  if (NO_ACCESS_CACHE) return;
+  remember(roleGrants, `${userId}|${role}`, Date.now() + ACCESS_TTL_MS);
+}
+
+export function rememberedTeamRole(userId: string): string | null {
+  const hit = teamRoles.get(userId);
+  if (!hit) return null;
+  if (hit.until > Date.now()) return hit.role;
+  teamRoles.delete(userId);
+  return null;
+}
+
+export function rememberTeamRole(userId: string, role: string): void {
+  if (NO_ACCESS_CACHE) return;
+  remember(teamRoles, userId, { role, until: Date.now() + ACCESS_TTL_MS });
+}
+
+/** Call after someone's roles or team role change. */
+export function forgetAccess(userId: string): void {
+  teamRoles.delete(userId);
+  for (const key of roleGrants.keys()) if (key.startsWith(`${userId}|`)) roleGrants.delete(key);
+}
+
 /** Tests only. */
 export function clearAuthCache(): void {
   tokens.clear();
   statuses.clear();
+  roleGrants.clear();
+  teamRoles.clear();
 }

@@ -1,3 +1,4 @@
+import { forgetAccess } from "../../lib/authCache";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { forgetProfileStatus } from "../../lib/authCache";
@@ -120,6 +121,7 @@ export async function revokeUserRole(adminId: string, userId: string, role: "boo
   if (!data || data.length === 0) {
     throw new NotFoundError(`This user does not have the ${role} role.`);
   }
+  forgetAccess(userId);
   await writeAuditLog(adminId, "ADMIN_REVOKED_ROLE", "user", userId, null, { role });
   return getAdminUserDetail(adminClient, userId);
 }
