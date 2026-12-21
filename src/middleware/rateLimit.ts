@@ -117,3 +117,18 @@ export const messageSendLimiter = rateLimit({
   skip: skipInTest,
   keyGenerator: (req: Request) => req.user?.id ?? ipKeyGenerator(clientIp(req)),
 });
+
+/**
+ * Creating bookings and price requests. Every request blocks the host's calendar until it is paid or
+ * expires, so a script creating them in a loop could lock a listing. 20 an hour per person is far above
+ * what anyone books for real. (Same per-instance caveat as every limiter in this file; the hard cap on
+ * open unpaid bookings in bookings.service.ts is the authoritative guard.)
+ */
+export const bookingCreationLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: skipInTest,
+  keyGenerator: (req: Request) => req.user?.id ?? ipKeyGenerator(clientIp(req)),
+});

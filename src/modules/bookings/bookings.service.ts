@@ -5,6 +5,7 @@ import { trackServerEvent } from "../analytics/analytics.service";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { publicUrlFor } from "../../lib/r2";
 import { adminClient } from "../../lib/supabase";
+import { env } from "../../config/env";
 import { ActorRole, logBookingEvent } from "../bookingOps/events";
 import { issueInvoiceForBooking } from "../invoices/invoices.service";
 import { getVisibleLocationOrNull } from "../locations/locations.service";
@@ -674,6 +675,45 @@ export async function quoteBooking(supabase: SupabaseClient, callerId: string, i
   return { ...base, ...priced, available: true, reason: null };
 }
 
+/**
+ * The most upcoming bookings one person may hold open without paying (requests waiting for a price,
+ * quotes and unpaid bookings together). Each one blocks the host's calendar, so without a cap one
+ * account could fill every free date of a listing and never pay.
+ */
+export const MAX_OPEN_UNPAID_BOOKINGS = 5;
+
+async function ensureUnderOpenRequestLimit(bookerId: string): Promise<void> {
+  // The automated tests book far more often than any person would.
+  if (env.NODE_ENV === "test") return;
+  const { data: open, error } = await adminClient
+    .from("bookings")
+    .select("id")
+    .eq("booker_id", bookerId)
+    .in("status", ["requested", "confirmed"])
+    .gt("end_at", new Date().toISOString())
+    .limit(50);
+  if (error) {
+    throw error;
+  }
+  const ids = (open ?? []).map((b: { id: string }) => b.id);
+  if (ids.length < MAX_OPEN_UNPAID_BOOKINGS) return;
+  const { data: paid, error: paidError } = await adminClient
+    .from("payments")
+    .select("booking_id")
+    .in("booking_id", ids)
+    .in("status", ["success", "partially_refunded", "refunded"]);
+  if (paidError) {
+    throw paidError;
+  }
+  const paidIds = new Set((paid ?? []).map((p: { booking_id: string }) => p.booking_id));
+  const unpaid = ids.filter((id) => !paidIds.has(id)).length;
+  if (unpaid >= MAX_OPEN_UNPAID_BOOKINGS) {
+    throw new ConflictError(
+      `You already have ${unpaid} bookings waiting for payment or a price. Pay for or cancel one of them before booking another.`
+    );
+  }
+}
+
 export async function createBooking(
   supabase: SupabaseClient,
   bookerId: string,
@@ -686,6 +726,8 @@ export async function createBooking(
   if (!location || location.status !== "published") {
     throw new NotFoundError("Location not found.");
   }
+
+  await ensureUnderOpenRequestLimit(bookerId);
 
   if (location.price_on_request) {
     return createPriceRequest(supabase, bookerId, location, input);

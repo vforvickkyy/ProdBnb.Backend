@@ -272,6 +272,44 @@ export class SmsCodeError extends Error {
  * retried: the person simply asks again. The log keeps the code only in test mode when nothing was
  * really sent (so the team can sign in before DLT); otherwise it is masked.
  */
+/** Sign-in codes one number may get in a day (the hourly limit is set in the admin). */
+export const AUTH_CODES_PER_NUMBER_PER_DAY = 10;
+/** Sign-in codes sent to all numbers together in an hour: a ceiling on what a pumping attack can cost. */
+export const AUTH_CODES_PER_HOUR_TOTAL = 300;
+
+/**
+ * Guards against "SMS pumping": scripts that request codes for many (often foreign, premium-rate)
+ * numbers so the sender pays for the texts. Codes only go to Indian mobiles, at most
+ * AUTH_CODES_PER_NUMBER_PER_DAY per number, and at most AUTH_CODES_PER_HOUR_TOTAL in all.
+ */
+async function ensureAuthCodeAllowed(to: string): Promise<void> {
+  if (!isIndianNumber(to)) {
+    throw new SmsCodeError("Sign-in by SMS works with Indian mobile numbers only. Use email instead.", 400);
+  }
+  const dayAgo = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const hourAgo = new Date(Date.now() - 3600_000).toISOString();
+  const [perNumber, total] = await Promise.all([
+    adminClient
+      .from("sms_outbox")
+      .select("id", { count: "exact", head: true })
+      .eq("to_phone", to)
+      .eq("template", "auth_otp")
+      .gte("created_at", dayAgo),
+    adminClient
+      .from("sms_outbox")
+      .select("id", { count: "exact", head: true })
+      .eq("template", "auth_otp")
+      .gte("created_at", hourAgo),
+  ]);
+  if ((perNumber.count ?? 0) >= AUTH_CODES_PER_NUMBER_PER_DAY) {
+    throw new SmsCodeError("Too many codes for this number today. Try again tomorrow or use email.", 429);
+  }
+  if ((total.count ?? 0) >= AUTH_CODES_PER_HOUR_TOTAL) {
+    console.error(`[sms] auth code ceiling reached: ${total.count} codes in the last hour`);
+    throw new SmsCodeError("Sign-in by SMS is busy right now. Try again shortly or use email.", 429);
+  }
+}
+
 export async function sendAuthCode(input: { phone: string; code: string; userId: string | null; hookId: string }): Promise<void> {
   const settings = await smsSettings();
   if (settings.mode === "off") throw new SmsCodeError("Sign-in by SMS is switched off right now.", 503);
@@ -287,6 +325,7 @@ export async function sendAuthCode(input: { phone: string; code: string; userId:
   if ((count ?? 0) >= settings.otp_per_hour) {
     throw new SmsCodeError("Too many codes for this number. Wait an hour and try again.", 429);
   }
+  await ensureAuthCodeAllowed(to);
   const tpl = (await template("auth_otp")) ?? {
     key: "auth_otp",
     body: "{code} is your {brand} code. It expires in 10 minutes. Never share it with anyone.",

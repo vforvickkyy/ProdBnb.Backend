@@ -7,6 +7,8 @@ declare global {
       user?: {
         id: string;
         email: string | null;
+        /** "aal2" once the session was confirmed with an authenticator app. */
+        aal?: string | null;
       };
       /** Supabase client scoped to the calling user's JWT — RLS applies. */
       supabase?: SupabaseClient;

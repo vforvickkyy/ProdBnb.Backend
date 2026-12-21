@@ -20,6 +20,8 @@ const MAX_ENTRIES = 5_000;
 export interface VerifiedUser {
   id: string;
   email: string | null;
+  /** "aal2" when this session was confirmed with an authenticator app (admin two-step sign-in). */
+  aal: string | null;
 }
 
 const tokens = new Map<string, { user: VerifiedUser; until: number }>();
@@ -41,13 +43,25 @@ export async function verifyAccessToken(token: string): Promise<VerifiedUser | n
   if (hit && hit.until > now) return hit.user;
   if (hit) tokens.delete(token);
 
-  const { data, error } = await anonClient.auth.getClaims(token);
+  // A malformed token makes getClaims throw rather than return an error; either way it's "not signed in"
+  // (401), never a server error.
+  let result: Awaited<ReturnType<typeof anonClient.auth.getClaims>>;
+  try {
+    result = await anonClient.auth.getClaims(token);
+  } catch {
+    return null;
+  }
+  const { data, error } = result;
   const claims = data?.claims;
   if (error || !claims || typeof claims.sub !== "string" || !claims.sub) return null;
   // Only real signed-in users: never the anon or service keys, which are JWTs too.
   if (claims.role !== "authenticated") return null;
 
-  const user: VerifiedUser = { id: claims.sub, email: typeof claims.email === "string" && claims.email ? claims.email : null };
+  const user: VerifiedUser = {
+    id: claims.sub,
+    email: typeof claims.email === "string" && claims.email ? claims.email : null,
+    aal: typeof claims.aal === "string" ? claims.aal : null,
+  };
   const expiresAt = typeof claims.exp === "number" ? claims.exp * 1000 : now + TOKEN_TTL_MS;
   remember(tokens, token, { user, until: Math.min(now + TOKEN_TTL_MS, expiresAt) });
   return user;

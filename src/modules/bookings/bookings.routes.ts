@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
+import { bookingCreationLimiter } from "../../middleware/rateLimit";
 import { requireRole } from "../../middleware/requireRole";
 import { validate } from "../../middleware/validate";
 import {
@@ -25,7 +26,7 @@ export const bookingsRouter = Router();
 
 // "Create a new resource for yourself" — same requireRole precedent as
 // POST /v1/locations + requireRole('host').
-bookingsRouter.post("/bookings", requireAuth, requireRole("booker"), validate({ body: createBookingSchema }), postBooking);
+bookingsRouter.post("/bookings", requireAuth, bookingCreationLimiter, requireRole("booker"), validate({ body: createBookingSchema }), postBooking);
 
 // Website checkout: what that booking would cost and whether the time is free, without creating
 // it. Any signed-in account may ask (the booker role is added when they actually book).

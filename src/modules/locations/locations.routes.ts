@@ -2,7 +2,7 @@ import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { optionalAuth } from "../../middleware/optionalAuth";
 import { requireRole } from "../../middleware/requireRole";
-import { requirePermission } from "../admin/permissions";
+import { requireAdminMfa, requirePermission } from "../admin/permissions";
 import { validate } from "../../middleware/validate";
 import { getCityPages, getSearchPlaces, getSearchResults, getSpaceTypes, getSuggestions } from "../search/search.controller";
 import { searchLocationsQuerySchema, suggestQuerySchema } from "../search/search.schema";
@@ -47,6 +47,7 @@ locationsRouter.get(
   "/admin/locations",
   requireAuth,
   requireRole("admin"),
+  requireAdminMfa,
   requirePermission("locations.view"),
   validate({ query: adminListLocationsQuerySchema }),
   getAdminLocations

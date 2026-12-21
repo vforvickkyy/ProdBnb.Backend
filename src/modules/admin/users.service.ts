@@ -185,6 +185,10 @@ export async function suspendUser(
     throw statusError;
   }
   forgetProfileStatus(userId);
+  // Also lock the sign-in itself: without this a suspended person could keep refreshing their session and use
+  // the database directly (edit their listings, read chats), since only this API checks `profiles.status`.
+  // An access token already issued still works until it expires (at most an hour).
+  await setSignInBlocked(userId, true);
 
   const { data: locations, error: locationsError } = await adminClient
     .from("locations")
@@ -214,6 +218,14 @@ export async function suspendUser(
   return getAdminUserDetail(supabase, userId);
 }
 
+/** Blocks (or unblocks) the account in Supabase sign-in, so no new session can be started or refreshed. */
+async function setSignInBlocked(userId: string, blocked: boolean): Promise<void> {
+  const { error } = await adminClient.auth.admin.updateUserById(userId, { ban_duration: blocked ? "876000h" : "none" });
+  if (error) {
+    throw error;
+  }
+}
+
 /** Only republishes locations this user's own suspension put down (see the migration's column comment) -- never an independently-moderated one. */
 export async function restoreUser(supabase: SupabaseClient, adminId: string, userId: string): Promise<AdminUserDetail> {
   const status = await getProfileStatus(supabase, userId);
@@ -229,6 +241,7 @@ export async function restoreUser(supabase: SupabaseClient, adminId: string, use
     throw statusError;
   }
   forgetProfileStatus(userId);
+  await setSignInBlocked(userId, false);
 
   const { data: locations, error: locationsError } = await adminClient
     .from("locations")

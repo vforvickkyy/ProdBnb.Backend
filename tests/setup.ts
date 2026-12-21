@@ -56,4 +56,12 @@ export async function grantAdminRole(userId: string): Promise<void> {
   if (error) {
     throw error;
   }
+  // Test accounts can't scan a QR code: switch off the admin two-step rule on the local test database.
+  const { error: settingError } = await adminClient
+    .from("platform_settings")
+    .update({ admin_mfa_required: false })
+    .eq("singleton", true);
+  if (settingError) {
+    throw settingError;
+  }
 }

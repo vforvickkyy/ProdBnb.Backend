@@ -1,6 +1,6 @@
 import { rememberTeamRole, rememberedTeamRole } from "../../lib/authCache";
 import { NextFunction, Request, Response } from "express";
-import { ForbiddenError, UnauthenticatedError } from "../../errors/AppError";
+import { AppError, ForbiddenError, UnauthenticatedError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 
 /**
@@ -123,6 +123,35 @@ export function isTeamRole(value: unknown): value is TeamRole {
   return typeof value === "string" && (TEAM_ROLES as readonly string[]).includes(value);
 }
 
+let mfaSetting: { value: boolean; at: number } | null = null;
+
+/**
+ * Whether admins must use two-step sign-in (platform_settings.admin_mfa_required; on unless a database turned
+ * it off -- only the automated tests' local one does). Any doubt (column missing, read failing) means "yes".
+ */
+export async function adminMfaRequired(): Promise<boolean> {
+  if (mfaSetting && Date.now() - mfaSetting.at < 60_000) return mfaSetting.value;
+  const { data, error } = await adminClient.from("platform_settings").select("admin_mfa_required").eq("singleton", true).maybeSingle();
+  const value = error ? true : (data as { admin_mfa_required?: boolean } | null)?.admin_mfa_required !== false;
+  mfaSetting = { value, at: Date.now() };
+  return value;
+}
+
+/** The caller's session meets the admin two-step rule. */
+export async function adminMfaSatisfied(req: Request): Promise<boolean> {
+  return req.user?.aal === "aal2" || !(await adminMfaRequired());
+}
+
+/** Route guard for /v1/admin/*: refuses an admin whose session hasn't passed two-step sign-in. */
+export async function requireAdminMfa(req: Request, _res: Response, next: NextFunction): Promise<void> {
+  if (!(await adminMfaSatisfied(req))) {
+    throw new AppError(403, "FORBIDDEN", "Confirm your sign-in with your authenticator app to use the admin console.", {
+      reason: "mfa_required",
+    });
+  }
+  next();
+}
+
 /**
  * The caller's team role, or `null` when they are not an administrator at all.
  *
@@ -136,6 +165,12 @@ export async function getCallerTeamRole(req: Request): Promise<TeamRole | null> 
   }
   if (req.adminTeamRole !== undefined) {
     return req.adminTeamRole;
+  }
+  // Admin powers need a session confirmed with an authenticator app. Without one the caller is treated as
+  // not being on the team at all, here and on every shared route that asks this.
+  if (!(await adminMfaSatisfied(req))) {
+    req.adminTeamRole = null;
+    return null;
   }
   const remembered = rememberedTeamRole(req.user.id);
   if (isTeamRole(remembered)) {

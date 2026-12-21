@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { requireAuth } from "../../middleware/auth";
 import { requireRole } from "../../middleware/requireRole";
-import { requirePermission } from "../admin/permissions";
+import { requireAdminMfa, requirePermission } from "../admin/permissions";
 import { validate } from "../../middleware/validate";
 import { preferencesSchema } from "./preferences.service";
 import { getMe, getMyPreferences, listUsers, patchMe, putMyPreferences } from "./users.controller";
@@ -21,6 +21,7 @@ usersRouter.get(
   "/admin/users",
   requireAuth,
   requireRole("admin"),
+  requireAdminMfa,
   requirePermission("users.view"),
   validate({ query: listUsersQuerySchema }),
   listUsers

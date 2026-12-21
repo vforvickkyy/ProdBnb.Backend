@@ -88,7 +88,7 @@ import {
   putTeamMemberHandler,
 } from "./console.controller";
 import { adminConsole2Router } from "./console2.routes";
-import { requirePermission as can } from "./permissions";
+import { requireAdminMfa, requirePermission as can } from "./permissions";
 
 export const adminRouter = Router();
 
@@ -103,7 +103,7 @@ export const adminRouter = Router();
 // Admin Console: every route additionally names the team-role permission it needs (`can(...)`,
 // src/modules/admin/permissions.ts). The router-level gate answers "is this an administrator";
 // the per-route one answers "may THIS administrator do THIS".
-adminRouter.use(requireAuth, requireRole("admin"));
+adminRouter.use(requireAuth, requireRole("admin"), requireAdminMfa);
 
 adminRouter.get("/me", getMeHandler);
 adminRouter.get("/dashboard", can("dashboard.view"), getDashboard);
