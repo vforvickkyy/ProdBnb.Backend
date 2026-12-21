@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const text = (max: number) =>
   z
     .string()

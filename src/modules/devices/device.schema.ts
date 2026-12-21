@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 export const devicePlatformSchema = z.enum(["ios", "android", "web"]);
 export type DevicePlatform = z.infer<typeof devicePlatformSchema>;

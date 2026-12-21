@@ -75,7 +75,7 @@ adminSmsRouter.put("/sms/hook-secret", can("channels.manage"), validate({ body: 
 });
 
 const providerParams = z.object({ provider: z.enum(SMS_PROVIDERS) });
-const providerBody = z.record(z.string().max(2000)).refine((v) => Object.keys(v).length <= 10, "Too many fields.");
+const providerBody = z.record(z.string(), z.string().max(2000)).refine((v) => Object.keys(v).length <= 10, "Too many fields.");
 
 adminSmsRouter.put("/sms/providers/:provider", can("channels.manage"), validate({ params: providerParams, body: providerBody }), async (req: Request, res: Response) => {
   await saveProvider(req.user!.id, (req.valid!.params as { provider: string }).provider, req.valid!.body as Record<string, string>);
@@ -148,7 +148,7 @@ adminSmsRouter.get("/sms/summary", can("campaigns.view"), async (_req: Request, 
   ok(res, await smsSummary());
 });
 
-const idParams = z.object({ id: z.string().uuid() });
+const idParams = z.object({ id: z.guid() });
 
 adminSmsRouter.post("/sms/:id/resend", can("campaigns.send"), validate({ params: idParams }), async (req: Request, res: Response) => {
   ok(res, await resendSms((req.valid!.params as { id: string }).id));

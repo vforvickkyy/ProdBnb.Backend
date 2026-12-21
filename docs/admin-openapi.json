@@ -278,76 +278,6 @@
           "bookings_count"
         ]
       },
-      "UserPreferences": {
-        "type": "object",
-        "properties": {
-          "professions": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "enum": [
-                "producer",
-                "director",
-                "cinematographer",
-                "photographer",
-                "production_house",
-                "ad_agency",
-                "content_creator",
-                "art_director",
-                "location_manager",
-                "student",
-                "location_owner",
-                "other"
-              ]
-            }
-          },
-          "company": {
-            "type": "string",
-            "nullable": true
-          },
-          "cities": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "use_case_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          "category_ids": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          "heard_from": {
-            "type": "string",
-            "nullable": true
-          },
-          "new_listing_alerts": {
-            "type": "boolean"
-          },
-          "onboarding_completed_at": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "professions",
-          "company",
-          "cities",
-          "use_case_ids",
-          "category_ids",
-          "heard_from",
-          "new_listing_alerts",
-          "onboarding_completed_at"
-        ]
-      },
       "AdminUserFullDetail": {
         "allOf": [
           {
@@ -363,7 +293,8 @@
                   "super_admin",
                   "moderator",
                   "support",
-                  "finance"
+                  "finance",
+                  null
                 ]
               },
               "contact": {
@@ -444,63 +375,74 @@
           }
         ]
       },
-      "ListingProp": {
+      "UserPreferences": {
         "type": "object",
         "properties": {
-          "name": {
-            "type": "string"
+          "professions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "producer",
+                "director",
+                "cinematographer",
+                "photographer",
+                "production_house",
+                "ad_agency",
+                "content_creator",
+                "art_director",
+                "location_manager",
+                "student",
+                "location_owner",
+                "other"
+              ]
+            }
           },
-          "kind": {
+          "company": {
             "type": "string",
-            "enum": [
-              "included",
-              "addon"
-            ]
-          },
-          "price_minor_units": {
-            "type": "integer",
             "nullable": true
           },
-          "price_unit": {
-            "type": "string",
-            "nullable": true,
-            "enum": [
-              "per_booking",
-              "per_hour",
-              "per_day"
-            ]
+          "cities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
-          "note": {
+          "use_case_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "category_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "heard_from": {
+            "type": "string",
+            "nullable": true
+          },
+          "new_listing_alerts": {
+            "type": "boolean"
+          },
+          "onboarding_completed_at": {
             "type": "string",
             "nullable": true
           }
         },
         "required": [
-          "name",
-          "kind",
-          "price_minor_units",
-          "price_unit",
-          "note"
-        ]
-      },
-      "StartingPrice": {
-        "type": "object",
-        "nullable": true,
-        "properties": {
-          "amount_minor_units": {
-            "type": "integer"
-          },
-          "currency": {
-            "type": "string"
-          },
-          "booking_type": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "amount_minor_units",
-          "currency",
-          "booking_type"
+          "professions",
+          "company",
+          "cities",
+          "use_case_ids",
+          "category_ids",
+          "heard_from",
+          "new_listing_alerts",
+          "onboarding_completed_at"
         ]
       },
       "AdminLocationListItem": {
@@ -604,7 +546,8 @@
             "enum": [
               "included",
               "extra",
-              "not_available"
+              "not_available",
+              null
             ]
           },
           "permission_needed": {
@@ -738,131 +681,64 @@
           "starting_price"
         ]
       },
-      "CatalogRef": {
+      "ListingProp": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name"
-        ]
-      },
-      "AmenityRef": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
           "name": {
             "type": "string"
           },
-          "group_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "position": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "group_name",
-          "position"
-        ]
-      },
-      "PublicMediaItem": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "media_type": {
+          "kind": {
             "type": "string",
             "enum": [
-              "photo",
-              "video"
+              "included",
+              "addon"
             ]
           },
-          "url": {
-            "type": "string",
-            "format": "uri"
+          "price_minor_units": {
+            "type": "integer",
+            "nullable": true
           },
-          "position": {
-            "type": "integer"
-          },
-          "created_at": {
+          "price_unit": {
             "type": "string",
-            "format": "date-time"
+            "nullable": true,
+            "enum": [
+              "per_booking",
+              "per_hour",
+              "per_day",
+              null
+            ]
           },
-          "updated_at": {
+          "note": {
             "type": "string",
-            "format": "date-time"
+            "nullable": true
           }
         },
         "required": [
-          "id",
-          "media_type",
-          "url",
-          "position",
-          "created_at",
-          "updated_at"
+          "name",
+          "kind",
+          "price_minor_units",
+          "price_unit",
+          "note"
         ]
       },
-      "HostPublicSummary": {
+      "StartingPrice": {
         "type": "object",
         "nullable": true,
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "first_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "last_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "avatar_url": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "id",
-          "first_name",
-          "last_name",
-          "avatar_url"
-        ]
-      },
-      "BookingOption": {
-        "type": "object",
-        "properties": {
-          "type": {
-            "type": "string"
-          },
           "amount_minor_units": {
             "type": "integer"
           },
           "currency": {
             "type": "string"
+          },
+          "booking_type": {
+            "type": "string"
           }
         },
         "required": [
-          "type",
           "amount_minor_units",
-          "currency"
+          "currency",
+          "booking_type"
         ]
       },
       "LocationDetail": {
@@ -966,7 +842,8 @@
             "enum": [
               "included",
               "extra",
-              "not_available"
+              "not_available",
+              null
             ]
           },
           "permission_needed": {
@@ -1146,6 +1023,178 @@
           "bookable_options",
           "location_precision",
           "approximate_radius_m"
+        ]
+      },
+      "CatalogRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "AmenityRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "group_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "position": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "group_name",
+          "position"
+        ]
+      },
+      "PublicMediaItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "media_type": {
+            "type": "string",
+            "enum": [
+              "photo",
+              "video"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "position": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "media_type",
+          "url",
+          "position",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "HostPublicSummary": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "first_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "avatar_url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "first_name",
+          "last_name",
+          "avatar_url"
+        ]
+      },
+      "BookingOption": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "amount_minor_units": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "amount_minor_units",
+          "currency"
+        ]
+      },
+      "AdminBooking": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BookingDetail"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "hold_expires_at": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
+              "booking_number": {
+                "type": "integer"
+              },
+              "listing_code": {
+                "type": "string",
+                "nullable": true
+              },
+              "checked_in_at": {
+                "type": "string",
+                "nullable": true,
+                "format": "date-time"
+              },
+              "check_in_method": {
+                "type": "string",
+                "nullable": true
+              },
+              "invoice_number": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "hold_expires_at",
+              "booking_number",
+              "listing_code",
+              "checked_in_at",
+              "check_in_method",
+              "invoice_number"
+            ]
+          }
         ]
       },
       "NameRef": {
@@ -1433,7 +1482,8 @@
               "booker",
               "host",
               "admin",
-              "system"
+              "system",
+              null
             ]
           }
         },
@@ -1461,51 +1511,6 @@
           "check_in",
           "completed_at",
           "cancelled_by_role"
-        ]
-      },
-      "AdminBooking": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/BookingDetail"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "hold_expires_at": {
-                "type": "string",
-                "nullable": true,
-                "format": "date-time"
-              },
-              "booking_number": {
-                "type": "integer"
-              },
-              "listing_code": {
-                "type": "string",
-                "nullable": true
-              },
-              "checked_in_at": {
-                "type": "string",
-                "nullable": true,
-                "format": "date-time"
-              },
-              "check_in_method": {
-                "type": "string",
-                "nullable": true
-              },
-              "invoice_number": {
-                "type": "string",
-                "nullable": true
-              }
-            },
-            "required": [
-              "hold_expires_at",
-              "booking_number",
-              "listing_code",
-              "checked_in_at",
-              "check_in_method",
-              "invoice_number"
-            ]
-          }
         ]
       },
       "AdminPaymentDetail": {
@@ -1725,27 +1730,6 @@
           "payment"
         ]
       },
-      "DeliveryAttemptDevice": {
-        "type": "object",
-        "nullable": true,
-        "properties": {
-          "platform": {
-            "type": "string"
-          },
-          "environment": {
-            "type": "string",
-            "nullable": true
-          },
-          "is_active": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "platform",
-          "environment",
-          "is_active"
-        ]
-      },
       "DeliveryAttemptRow": {
         "type": "object",
         "properties": {
@@ -1799,6 +1783,27 @@
           "error_reason",
           "created_at",
           "device"
+        ]
+      },
+      "DeliveryAttemptDevice": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "platform": {
+            "type": "string"
+          },
+          "environment": {
+            "type": "string",
+            "nullable": true
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "platform",
+          "environment",
+          "is_active"
         ]
       },
       "AuditLogEntry": {
@@ -2153,81 +2158,6 @@
           "updated_at"
         ]
       },
-      "IntegrationSetting": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string"
-          },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "secret",
-              "identifier",
-              "public"
-            ]
-          },
-          "set": {
-            "type": "boolean"
-          },
-          "display": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "key",
-          "kind",
-          "set",
-          "display"
-        ]
-      },
-      "IntegrationStatus": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "purpose": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "warning",
-              "error",
-              "disabled",
-              "unchecked"
-            ]
-          },
-          "detail": {
-            "type": "string"
-          },
-          "latency_ms": {
-            "type": "integer",
-            "nullable": true
-          },
-          "settings": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/IntegrationSetting"
-            }
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "purpose",
-          "status",
-          "detail",
-          "latency_ms",
-          "settings"
-        ]
-      },
       "IntegrationsReport": {
         "type": "object",
         "properties": {
@@ -2291,6 +2221,81 @@
           "live_checks",
           "deployment",
           "integrations"
+        ]
+      },
+      "IntegrationStatus": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warning",
+              "error",
+              "disabled",
+              "unchecked"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": "integer",
+            "nullable": true
+          },
+          "settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IntegrationSetting"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "purpose",
+          "status",
+          "detail",
+          "latency_ms",
+          "settings"
+        ]
+      },
+      "IntegrationSetting": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "secret",
+              "identifier",
+              "public"
+            ]
+          },
+          "set": {
+            "type": "boolean"
+          },
+          "display": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "set",
+          "display"
         ]
       },
       "Analytics": {
@@ -2481,6 +2486,42 @@
           "top_cities"
         ]
       },
+      "LocationGallery": {
+        "type": "object",
+        "properties": {
+          "general": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublicMediaItem"
+            }
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "section": {
+                  "$ref": "#/components/schemas/LocationSectionSummary"
+                },
+                "media": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicMediaItem"
+                  }
+                }
+              },
+              "required": [
+                "section",
+                "media"
+              ]
+            }
+          }
+        },
+        "required": [
+          "general",
+          "sections"
+        ]
+      },
       "LocationSectionSummary": {
         "type": "object",
         "properties": {
@@ -2530,42 +2571,6 @@
           "updated_at",
           "cover",
           "photo_count"
-        ]
-      },
-      "LocationGallery": {
-        "type": "object",
-        "properties": {
-          "general": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PublicMediaItem"
-            }
-          },
-          "sections": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "section": {
-                  "$ref": "#/components/schemas/LocationSectionSummary"
-                },
-                "media": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PublicMediaItem"
-                  }
-                }
-              },
-              "required": [
-                "section",
-                "media"
-              ]
-            }
-          }
-        },
-        "required": [
-          "general",
-          "sections"
         ]
       },
       "AdminCatalogItem": {
@@ -3114,7 +3119,8 @@
             "nullable": true,
             "enum": [
               "dashboard",
-              "environment"
+              "environment",
+              null
             ]
           },
           "enabled": {
@@ -3276,77 +3282,6 @@
         "required": [
           "ok",
           "detail"
-        ]
-      },
-      "CampaignStats": {
-        "type": "object",
-        "properties": {
-          "total": {
-            "type": "integer"
-          },
-          "processed": {
-            "type": "integer"
-          },
-          "in_app_created": {
-            "type": "integer"
-          },
-          "push_sent": {
-            "type": "integer"
-          },
-          "push_failed": {
-            "type": "integer"
-          },
-          "push_no_devices": {
-            "type": "integer"
-          },
-          "push_opted_out": {
-            "type": "integer"
-          },
-          "email_sent": {
-            "type": "integer"
-          },
-          "email_failed": {
-            "type": "integer"
-          },
-          "email_unsubscribed": {
-            "type": "integer"
-          },
-          "email_missing": {
-            "type": "integer"
-          },
-          "email_delivered": {
-            "type": "integer"
-          },
-          "email_opened": {
-            "type": "integer"
-          },
-          "email_clicked": {
-            "type": "integer"
-          },
-          "email_bounced": {
-            "type": "integer"
-          },
-          "email_complained": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "total",
-          "processed",
-          "in_app_created",
-          "push_sent",
-          "push_failed",
-          "push_no_devices",
-          "push_opted_out",
-          "email_sent",
-          "email_failed",
-          "email_unsubscribed",
-          "email_missing",
-          "email_delivered",
-          "email_opened",
-          "email_clicked",
-          "email_bounced",
-          "email_complained"
         ]
       },
       "Campaign": {
@@ -3692,6 +3627,77 @@
           "stats"
         ]
       },
+      "CampaignStats": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "processed": {
+            "type": "integer"
+          },
+          "in_app_created": {
+            "type": "integer"
+          },
+          "push_sent": {
+            "type": "integer"
+          },
+          "push_failed": {
+            "type": "integer"
+          },
+          "push_no_devices": {
+            "type": "integer"
+          },
+          "push_opted_out": {
+            "type": "integer"
+          },
+          "email_sent": {
+            "type": "integer"
+          },
+          "email_failed": {
+            "type": "integer"
+          },
+          "email_unsubscribed": {
+            "type": "integer"
+          },
+          "email_missing": {
+            "type": "integer"
+          },
+          "email_delivered": {
+            "type": "integer"
+          },
+          "email_opened": {
+            "type": "integer"
+          },
+          "email_clicked": {
+            "type": "integer"
+          },
+          "email_bounced": {
+            "type": "integer"
+          },
+          "email_complained": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "processed",
+          "in_app_created",
+          "push_sent",
+          "push_failed",
+          "push_no_devices",
+          "push_opted_out",
+          "email_sent",
+          "email_failed",
+          "email_unsubscribed",
+          "email_missing",
+          "email_delivered",
+          "email_opened",
+          "email_clicked",
+          "email_bounced",
+          "email_complained"
+        ]
+      },
       "AudiencePreview": {
         "type": "object",
         "properties": {
@@ -3840,6 +3846,233 @@
           "email_click_count",
           "email_bounced_at",
           "email_complained_at"
+        ]
+      },
+      "PlatformsOverview": {
+        "type": "object",
+        "properties": {
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppPlatform"
+            }
+          },
+          "feature_flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeatureFlag"
+            }
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformIncident"
+            }
+          },
+          "releases": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "platform": {
+                  "type": "string",
+                  "enum": [
+                    "ios",
+                    "android",
+                    "web",
+                    "backend",
+                    "admin"
+                  ]
+                },
+                "version": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "planned",
+                    "in_progress",
+                    "in_review",
+                    "released",
+                    "cancelled"
+                  ]
+                },
+                "target_date": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "released_at": {
+                  "type": "string",
+                  "nullable": true,
+                  "format": "date-time"
+                },
+                "feature_keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "created_by": {
+                  "type": "string",
+                  "nullable": true,
+                  "format": "uuid"
+                },
+                "updated_by": {
+                  "type": "string",
+                  "nullable": true,
+                  "format": "uuid"
+                },
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "id",
+                "platform",
+                "version",
+                "title",
+                "notes",
+                "status",
+                "target_date",
+                "released_at",
+                "feature_keys",
+                "created_by",
+                "updated_by",
+                "created_at",
+                "updated_at"
+              ]
+            }
+          },
+          "versions_in_use": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "platform": {
+                  "type": "string"
+                },
+                "app_version": {
+                  "type": "string"
+                },
+                "users": {
+                  "type": "integer"
+                },
+                "devices": {
+                  "type": "integer"
+                },
+                "last_seen": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "platform",
+                "app_version",
+                "users",
+                "devices",
+                "last_seen"
+              ]
+            }
+          },
+          "health": {
+            "type": "object",
+            "properties": {
+              "push_last_24h": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "object",
+                  "properties": {
+                    "sent": {
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "type": "integer"
+                    },
+                    "invalid_token": {
+                      "type": "integer"
+                    },
+                    "skipped": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "sent",
+                    "failed",
+                    "invalid_token",
+                    "skipped"
+                  ]
+                }
+              },
+              "active_devices": {
+                "type": "object",
+                "properties": {
+                  "ios": {
+                    "type": "integer"
+                  },
+                  "android": {
+                    "type": "integer"
+                  },
+                  "web": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "ios",
+                  "android",
+                  "web"
+                ]
+              },
+              "backend": {
+                "type": "object",
+                "properties": {
+                  "environment": {
+                    "type": "string"
+                  },
+                  "commit": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "region": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "environment",
+                  "commit",
+                  "region"
+                ]
+              }
+            },
+            "required": [
+              "push_last_24h",
+              "active_devices",
+              "backend"
+            ]
+          }
+        },
+        "required": [
+          "platforms",
+          "feature_flags",
+          "incidents",
+          "releases",
+          "versions_in_use",
+          "health"
         ]
       },
       "AppPlatform": {
@@ -4138,233 +4371,6 @@
           "updates"
         ]
       },
-      "PlatformsOverview": {
-        "type": "object",
-        "properties": {
-          "platforms": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AppPlatform"
-            }
-          },
-          "feature_flags": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/FeatureFlag"
-            }
-          },
-          "incidents": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PlatformIncident"
-            }
-          },
-          "releases": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "platform": {
-                  "type": "string",
-                  "enum": [
-                    "ios",
-                    "android",
-                    "web",
-                    "backend",
-                    "admin"
-                  ]
-                },
-                "version": {
-                  "type": "string"
-                },
-                "title": {
-                  "type": "string"
-                },
-                "notes": {
-                  "type": "string"
-                },
-                "status": {
-                  "type": "string",
-                  "enum": [
-                    "planned",
-                    "in_progress",
-                    "in_review",
-                    "released",
-                    "cancelled"
-                  ]
-                },
-                "target_date": {
-                  "type": "string",
-                  "nullable": true
-                },
-                "released_at": {
-                  "type": "string",
-                  "nullable": true,
-                  "format": "date-time"
-                },
-                "feature_keys": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                },
-                "created_by": {
-                  "type": "string",
-                  "nullable": true,
-                  "format": "uuid"
-                },
-                "updated_by": {
-                  "type": "string",
-                  "nullable": true,
-                  "format": "uuid"
-                },
-                "created_at": {
-                  "type": "string",
-                  "format": "date-time"
-                },
-                "updated_at": {
-                  "type": "string",
-                  "format": "date-time"
-                }
-              },
-              "required": [
-                "id",
-                "platform",
-                "version",
-                "title",
-                "notes",
-                "status",
-                "target_date",
-                "released_at",
-                "feature_keys",
-                "created_by",
-                "updated_by",
-                "created_at",
-                "updated_at"
-              ]
-            }
-          },
-          "versions_in_use": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "platform": {
-                  "type": "string"
-                },
-                "app_version": {
-                  "type": "string"
-                },
-                "users": {
-                  "type": "integer"
-                },
-                "devices": {
-                  "type": "integer"
-                },
-                "last_seen": {
-                  "type": "string",
-                  "nullable": true
-                }
-              },
-              "required": [
-                "platform",
-                "app_version",
-                "users",
-                "devices",
-                "last_seen"
-              ]
-            }
-          },
-          "health": {
-            "type": "object",
-            "properties": {
-              "push_last_24h": {
-                "type": "object",
-                "additionalProperties": {
-                  "type": "object",
-                  "properties": {
-                    "sent": {
-                      "type": "integer"
-                    },
-                    "failed": {
-                      "type": "integer"
-                    },
-                    "invalid_token": {
-                      "type": "integer"
-                    },
-                    "skipped": {
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "sent",
-                    "failed",
-                    "invalid_token",
-                    "skipped"
-                  ]
-                }
-              },
-              "active_devices": {
-                "type": "object",
-                "properties": {
-                  "ios": {
-                    "type": "integer"
-                  },
-                  "android": {
-                    "type": "integer"
-                  },
-                  "web": {
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "ios",
-                  "android",
-                  "web"
-                ]
-              },
-              "backend": {
-                "type": "object",
-                "properties": {
-                  "environment": {
-                    "type": "string"
-                  },
-                  "commit": {
-                    "type": "string",
-                    "nullable": true
-                  },
-                  "region": {
-                    "type": "string",
-                    "nullable": true
-                  }
-                },
-                "required": [
-                  "environment",
-                  "commit",
-                  "region"
-                ]
-              }
-            },
-            "required": [
-              "push_last_24h",
-              "active_devices",
-              "backend"
-            ]
-          }
-        },
-        "required": [
-          "platforms",
-          "feature_flags",
-          "incidents",
-          "releases",
-          "versions_in_use",
-          "health"
-        ]
-      },
       "ReleasePlan": {
         "type": "object",
         "properties": {
@@ -4504,36 +4510,27 @@
           "updated_at"
         ]
       },
-      "DnsRecord": {
+      "SiteDomainsOverview": {
         "type": "object",
         "properties": {
-          "type": {
+          "vercel_connected": {
+            "type": "boolean"
+          },
+          "primary_domain": {
             "type": "string",
-            "enum": [
-              "A",
-              "CNAME",
-              "TXT"
-            ]
+            "nullable": true
           },
-          "name": {
-            "type": "string"
-          },
-          "value": {
-            "type": "string"
-          },
-          "purpose": {
-            "type": "string",
-            "enum": [
-              "point",
-              "verify"
-            ]
+          "domains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SiteDomain"
+            }
           }
         },
         "required": [
-          "type",
-          "name",
-          "value",
-          "purpose"
+          "vercel_connected",
+          "primary_domain",
+          "domains"
         ]
       },
       "SiteDomain": {
@@ -4599,27 +4596,36 @@
           "status"
         ]
       },
-      "SiteDomainsOverview": {
+      "DnsRecord": {
         "type": "object",
         "properties": {
-          "vercel_connected": {
-            "type": "boolean"
-          },
-          "primary_domain": {
+          "type": {
             "type": "string",
-            "nullable": true
+            "enum": [
+              "A",
+              "CNAME",
+              "TXT"
+            ]
           },
-          "domains": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/SiteDomain"
-            }
+          "name": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "point",
+              "verify"
+            ]
           }
         },
         "required": [
-          "vercel_connected",
-          "primary_domain",
-          "domains"
+          "type",
+          "name",
+          "value",
+          "purpose"
         ]
       },
       "SiteSettings": {
@@ -4772,81 +4778,6 @@
           "updated_at"
         ]
       },
-      "RefundRequest": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "booking_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "payment_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "source": {
-            "type": "string",
-            "enum": [
-              "booker",
-              "cancellation",
-              "rejection"
-            ]
-          },
-          "reason": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "pending",
-              "approved",
-              "declined",
-              "withdrawn"
-            ]
-          },
-          "approved_amount_minor_units": {
-            "type": "integer",
-            "nullable": true
-          },
-          "refund_id": {
-            "type": "string",
-            "nullable": true,
-            "format": "uuid"
-          },
-          "decided_at": {
-            "type": "string",
-            "nullable": true
-          },
-          "decision_note": {
-            "type": "string",
-            "nullable": true
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "booking_id",
-          "payment_id",
-          "source",
-          "reason",
-          "status",
-          "approved_amount_minor_units",
-          "refund_id",
-          "decided_at",
-          "decision_note",
-          "created_at",
-          "updated_at"
-        ]
-      },
       "AdminRefundRequest": {
         "allOf": [
           {
@@ -4976,6 +4907,81 @@
               "remaining_minor_units"
             ]
           }
+        ]
+      },
+      "RefundRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "booking_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "booker",
+              "cancellation",
+              "rejection"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "declined",
+              "withdrawn"
+            ]
+          },
+          "approved_amount_minor_units": {
+            "type": "integer",
+            "nullable": true
+          },
+          "refund_id": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "decided_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "decision_note": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "booking_id",
+          "payment_id",
+          "source",
+          "reason",
+          "status",
+          "approved_amount_minor_units",
+          "refund_id",
+          "decided_at",
+          "decision_note",
+          "created_at",
+          "updated_at"
         ]
       },
       "AdminDeletionRequest": {
@@ -6150,39 +6156,6 @@
           "joined_at"
         ]
       },
-      "PayoutAccount": {
-        "type": "object",
-        "nullable": true,
-        "properties": {
-          "account_holder_name": {
-            "type": "string"
-          },
-          "account_last4": {
-            "type": "string"
-          },
-          "ifsc": {
-            "type": "string"
-          },
-          "bank_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "pan_last4": {
-            "type": "string"
-          },
-          "updated_at": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "account_holder_name",
-          "account_last4",
-          "ifsc",
-          "bank_name",
-          "pan_last4",
-          "updated_at"
-        ]
-      },
       "HostDue": {
         "type": "object",
         "properties": {
@@ -6231,6 +6204,39 @@
           "on_hold_minor_units",
           "currency",
           "account"
+        ]
+      },
+      "PayoutAccount": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "account_holder_name": {
+            "type": "string"
+          },
+          "account_last4": {
+            "type": "string"
+          },
+          "ifsc": {
+            "type": "string"
+          },
+          "bank_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "pan_last4": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_holder_name",
+          "account_last4",
+          "ifsc",
+          "bank_name",
+          "pan_last4",
+          "updated_at"
         ]
       },
       "Payout": {
@@ -6830,60 +6836,6 @@
           "email_connected"
         ]
       },
-      "InvoiceParty": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string"
-          },
-          "legal_name": {
-            "type": "string",
-            "nullable": true
-          },
-          "company": {
-            "type": "string",
-            "nullable": true
-          },
-          "gstin": {
-            "type": "string",
-            "nullable": true
-          },
-          "pan": {
-            "type": "string",
-            "nullable": true
-          },
-          "address": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "state": {
-            "type": "string",
-            "nullable": true
-          },
-          "state_code": {
-            "type": "string",
-            "nullable": true
-          },
-          "email": {
-            "type": "string",
-            "nullable": true
-          },
-          "phone": {
-            "type": "string",
-            "nullable": true
-          },
-          "website": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "required": [
-          "name",
-          "address"
-        ]
-      },
       "Invoice": {
         "type": "object",
         "properties": {
@@ -7009,7 +6961,8 @@
             "nullable": true,
             "enum": [
               "auto",
-              "manual"
+              "manual",
+              null
             ]
           },
           "sent_at": {
@@ -7055,6 +7008,60 @@
           "sent_to",
           "send_count",
           "last_error"
+        ]
+      },
+      "InvoiceParty": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "legal_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "company": {
+            "type": "string",
+            "nullable": true
+          },
+          "gstin": {
+            "type": "string",
+            "nullable": true
+          },
+          "pan": {
+            "type": "string",
+            "nullable": true
+          },
+          "address": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "state": {
+            "type": "string",
+            "nullable": true
+          },
+          "state_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "website": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "name",
+          "address"
         ]
       },
       "InvoiceEvent": {
@@ -7209,7 +7216,8 @@
             "nullable": true,
             "enum": [
               "listing",
-              "offer"
+              "offer",
+              null
             ]
           },
           "title": {
@@ -7342,7 +7350,8 @@
                   "msg91",
                   "twilio",
                   "twofactor",
-                  "gupshup"
+                  "gupshup",
+                  null
                 ]
               },
               "sender_id": {
@@ -7492,7 +7501,8 @@
             "nullable": true,
             "enum": [
               "backend",
-              "admin"
+              "admin",
+              null
             ]
           }
         },
@@ -7708,59 +7718,6 @@
           "delivered_at",
           "created_at",
           "updated_at"
-        ]
-      },
-      "BookingPersonCard": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "name": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string",
-            "nullable": true
-          },
-          "phone": {
-            "type": "string",
-            "nullable": true
-          },
-          "joined_at": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "string",
-            "nullable": true
-          },
-          "city": {
-            "type": "string",
-            "nullable": true
-          },
-          "bookings": {
-            "type": "integer"
-          },
-          "completed": {
-            "type": "integer"
-          },
-          "cancelled": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "email",
-          "phone",
-          "joined_at",
-          "status",
-          "city",
-          "bookings",
-          "completed",
-          "cancelled"
         ]
       },
       "AdminBookingOverview": {
@@ -8107,6 +8064,59 @@
           "refund"
         ]
       },
+      "BookingPersonCard": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "joined_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "nullable": true
+          },
+          "city": {
+            "type": "string",
+            "nullable": true
+          },
+          "bookings": {
+            "type": "integer"
+          },
+          "completed": {
+            "type": "integer"
+          },
+          "cancelled": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email",
+          "phone",
+          "joined_at",
+          "status",
+          "city",
+          "bookings",
+          "completed",
+          "cancelled"
+        ]
+      },
       "BookingTimelineItem": {
         "type": "object",
         "properties": {
@@ -8130,7 +8140,8 @@
             "enum": [
               "email",
               "sms",
-              "push"
+              "push",
+              null
             ]
           },
           "title": {
@@ -8143,7 +8154,8 @@
               "booker",
               "host",
               "team",
-              "other"
+              "other",
+              null
             ]
           },
           "recipient": {
@@ -9386,7 +9398,8 @@
                     "enum": [
                       "included",
                       "extra",
-                      "not_available"
+                      "not_available",
+                      null
                     ]
                   },
                   "permission_needed": {
@@ -9445,7 +9458,8 @@
                           "enum": [
                             "per_booking",
                             "per_hour",
-                            "per_day"
+                            "per_day",
+                            null
                           ]
                         },
                         "note": {
@@ -9753,7 +9767,8 @@
                     "enum": [
                       "included",
                       "extra",
-                      "not_available"
+                      "not_available",
+                      null
                     ]
                   },
                   "permission_needed": {
@@ -9812,7 +9827,8 @@
                           "enum": [
                             "per_booking",
                             "per_hour",
-                            "per_day"
+                            "per_day",
+                            null
                           ]
                         },
                         "note": {
@@ -15909,7 +15925,6 @@
                   "dispatch_url": {
                     "type": "string",
                     "nullable": true,
-                    "format": "uri",
                     "pattern": "^https?:\\/\\/"
                   },
                   "enabled": {
@@ -17725,7 +17740,6 @@
                   "store_url": {
                     "type": "string",
                     "nullable": true,
-                    "format": "uri",
                     "pattern": "^https:\\/\\/"
                   },
                   "update_message": {
@@ -20147,6 +20161,7 @@
               "description": "Page slug (or home, host, shoots) for type=page; the entity's id otherwise."
             },
             "required": true,
+            "description": "Page slug (or home, host, shoots) for type=page; the entity's id otherwise.",
             "name": "key",
             "in": "path"
           }
@@ -20224,6 +20239,7 @@
               "description": "Page slug (or home, host, shoots) for type=page; the entity's id otherwise."
             },
             "required": true,
+            "description": "Page slug (or home, host, shoots) for type=page; the entity's id otherwise.",
             "name": "key",
             "in": "path"
           }
@@ -20250,8 +20266,7 @@
                   "og_image_url": {
                     "type": "string",
                     "nullable": true,
-                    "maxLength": 1000,
-                    "format": "uri"
+                    "maxLength": 1000
                   },
                   "noindex": {
                     "type": "boolean"
@@ -26509,7 +26524,8 @@
                     "nullable": true,
                     "enum": [
                       "listing",
-                      "offer"
+                      "offer",
+                      null
                     ]
                   },
                   "title": {
@@ -26735,7 +26751,8 @@
                     "nullable": true,
                     "enum": [
                       "listing",
-                      "offer"
+                      "offer",
+                      null
                     ]
                   },
                   "title": {
@@ -27368,7 +27385,8 @@
                       "msg91",
                       "twilio",
                       "twofactor",
-                      "gupshup"
+                      "gupshup",
+                      null
                     ]
                   },
                   "sender_id": {
@@ -27821,9 +27839,6 @@
                               },
                               {
                                 "type": "number"
-                              },
-                              {
-                                "nullable": true
                               },
                               {
                                 "nullable": true

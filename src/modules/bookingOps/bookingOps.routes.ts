@@ -24,7 +24,7 @@ import { checkIn, findByCode, passFor, passPdf, viewPass } from "./pass.service"
  */
 export const bookingOpsRouter = Router();
 
-const idParam = z.object({ id: z.string().uuid() });
+const idParam = z.object({ id: z.guid() });
 const codeParam = z.object({ code: z.string().trim().min(4).max(200) });
 
 async function viewer(req: Request) {

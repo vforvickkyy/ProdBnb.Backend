@@ -16,8 +16,8 @@ import { bookingTimeline, cancelScheduled, personTimeline, sendBookingMessage, s
  */
 export const adminBookingOpsRouter = Router();
 
-export const idParam = z.object({ id: z.string().uuid() });
-export const scheduledParam = z.object({ id: z.string().uuid(), messageId: z.string().uuid() });
+export const idParam = z.object({ id: z.guid() });
+export const scheduledParam = z.object({ id: z.guid(), messageId: z.guid() });
 export const sendBody = z
   .object({
     message: z.string().min(1).max(40),

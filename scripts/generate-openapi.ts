@@ -16,6 +16,8 @@
  * src/types/admin-api.d.ts from `{ data?: unknown }` into real, checkable
  * response types for every endpoint.
  */
+// Must stay the first import: it teaches zod `.openapi()` before the schema modules below load.
+import "./openapi-zod";
 import {
   cancelBody as bookingCancelBody,
   checkInBody as bookingCheckInBody,

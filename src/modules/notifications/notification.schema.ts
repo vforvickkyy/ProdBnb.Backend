@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 export const notificationTypeSchema = z.enum([
   "booking_request_received",

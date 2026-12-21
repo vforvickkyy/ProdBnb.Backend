@@ -7,7 +7,7 @@ import { z } from "zod";
  * title / description / share image the website would otherwise write automatically.
  */
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 /**
  * Slugs the website already uses for its own routes. A page cannot take one of these: it would be

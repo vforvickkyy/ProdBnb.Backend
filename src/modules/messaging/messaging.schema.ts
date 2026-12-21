@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 /**
  * Deliberately NOT `.strict()`, matching every other list-query schema in this

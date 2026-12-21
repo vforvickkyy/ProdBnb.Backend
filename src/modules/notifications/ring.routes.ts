@@ -31,7 +31,7 @@ ringRouter.patch("/me/ring-settings", requireAuth, validate({ body: settingsBody
   ok(res, await updateRingSettings(req.user!.id, req.valid!.body as z.infer<typeof settingsBody>));
 });
 
-const idParams = z.object({ id: z.string().uuid() });
+const idParams = z.object({ id: z.guid() });
 const snoozeBody = z
   .object({ minutes: z.number().int().refine((m) => (SNOOZE_MINUTES as readonly number[]).includes(m), "Snooze for 10, 30 or 60 minutes.") })
   .strict();

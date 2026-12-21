@@ -31,12 +31,12 @@ export const hostRequestSchema = z
     best_time: z.enum(HOST_REQUEST_BEST_TIMES).default("anytime"),
     note: optionalText(1000),
     /** The draft listing they have started, if any. Must be their own. */
-    location_id: z.string().uuid().nullable().optional(),
+    location_id: z.guid().nullable().optional(),
   })
   .strict();
 export type HostRequestInput = z.infer<typeof hostRequestSchema>;
 
-export const hostRequestIdParamSchema = z.object({ id: z.string().uuid() });
+export const hostRequestIdParamSchema = z.object({ id: z.guid() });
 export type HostRequestIdParam = z.infer<typeof hostRequestIdParamSchema>;
 
 export const adminHostRequestsQuerySchema = z

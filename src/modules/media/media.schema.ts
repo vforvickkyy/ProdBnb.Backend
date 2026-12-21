@@ -30,7 +30,7 @@ export type RequestUploadInput = z.infer<typeof requestUploadSchema>;
 export const completeUploadSchema = z
   .object({
     position: z.number().int().min(0).optional(),
-    section_id: z.string().uuid().nullable().optional(),
+    section_id: z.guid().nullable().optional(),
   })
   .strict();
 
@@ -55,14 +55,14 @@ export const MAX_REORDER_IDS = 100;
 
 export const reorderMediaSchema = z
   .object({
-    ordered_ids: z.array(z.string().uuid()).min(1).max(MAX_REORDER_IDS),
+    ordered_ids: z.array(z.guid()).min(1).max(MAX_REORDER_IDS),
     /**
      * Phase 29.6: which gallery is being reordered. Absent or `null` = the general gallery, so every
      * pre-29.6 caller keeps its exact behaviour. `ordered_ids` must be the complete order of THAT
      * gallery: naming a general photo while reordering a section (or the reverse) is rejected the
      * same way another location's id always was.
      */
-    section_id: z.string().uuid().nullable().optional(),
+    section_id: z.guid().nullable().optional(),
   })
   .strict()
   .refine((data) => new Set(data.ordered_ids).size === data.ordered_ids.length, {
@@ -82,7 +82,7 @@ export type ReorderMediaInput = z.infer<typeof reorderMediaSchema>;
  * reintroduce a single-item position endpoint.
  */
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 export const locationMediaParamsSchema = z.object({
   id: uuid,

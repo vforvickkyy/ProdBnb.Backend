@@ -16,8 +16,8 @@ export const preferencesSchema = z
     professions: z.array(professionSchema).max(5).optional(),
     company: z.string().trim().max(120).nullable().optional(),
     cities: z.array(z.string().trim().min(1).max(80)).max(10).optional(),
-    use_case_ids: z.array(z.string().uuid()).max(10).optional(),
-    category_ids: z.array(z.string().uuid()).max(10).optional(),
+    use_case_ids: z.array(z.guid()).max(10).optional(),
+    category_ids: z.array(z.guid()).max(10).optional(),
     heard_from: z.enum(["search", "social", "friend", "event", "press", "other"]).nullable().optional(),
     new_listing_alerts: z.boolean().optional(),
     /** Finish onboarding (also when the optional steps were skipped). Needs the basics. */

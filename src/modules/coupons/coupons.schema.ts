@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const bookingType = z.enum(["hourly", "half_day", "day", "multi_day"]);
 
 export const couponCode = z

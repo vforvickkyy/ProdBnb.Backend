@@ -10,7 +10,7 @@ export type Audience = (typeof AUDIENCES)[number];
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export type Priority = (typeof PRIORITIES)[number];
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const slug = z
   .string()
   .trim()
@@ -150,6 +150,20 @@ export const updateTicketSchema = z
   .refine((v) => v.status !== undefined || v.priority !== undefined || v.assigned_to !== undefined, { message: "Nothing to change." });
 export type UpdateTicketInput = z.infer<typeof updateTicketSchema>;
 
+/**
+ * An edit schema from a create schema: every field optional and *without* its create-time default.
+ * (zod 4 fills a default even inside an optional field, so a plain `.partial()` would reset, say,
+ * is_published to true whenever an admin only renamed something.)
+ */
+function partialForUpdate<T extends z.ZodRawShape>(schema: z.ZodObject<T>) {
+  const shape: Record<string, z.ZodType> = {};
+  for (const [key, field] of Object.entries(schema.shape)) {
+    const f = field as z.ZodType;
+    shape[key] = (f instanceof z.ZodDefault ? (f.unwrap() as z.ZodType) : f).optional();
+  }
+  return z.object(shape).strict() as unknown as ReturnType<z.ZodObject<T>["partial"]>;
+}
+
 export const categoryInputSchema = z
   .object({
     slug,
@@ -161,7 +175,7 @@ export const categoryInputSchema = z
     is_published: z.boolean().default(true),
   })
   .strict();
-export const categoryUpdateSchema = categoryInputSchema.partial().strict();
+export const categoryUpdateSchema = partialForUpdate(categoryInputSchema);
 export type CategoryInput = z.infer<typeof categoryInputSchema>;
 export type CategoryUpdate = z.infer<typeof categoryUpdateSchema>;
 
@@ -179,7 +193,7 @@ export const articleInputSchema = z
     is_published: z.boolean().default(true),
   })
   .strict();
-export const articleUpdateSchema = articleInputSchema.partial().strict();
+export const articleUpdateSchema = partialForUpdate(articleInputSchema);
 export type ArticleInput = z.infer<typeof articleInputSchema>;
 export type ArticleUpdate = z.infer<typeof articleUpdateSchema>;
 
@@ -197,14 +211,14 @@ export const topicInputSchema = z
     is_active: z.boolean().default(true),
   })
   .strict();
-export const topicUpdateSchema = topicInputSchema.partial().strict();
+export const topicUpdateSchema = partialForUpdate(topicInputSchema);
 export type TopicInput = z.infer<typeof topicInputSchema>;
 export type TopicUpdate = z.infer<typeof topicUpdateSchema>;
 
 export const savedReplyInputSchema = z
   .object({ title: z.string().trim().min(1).max(80), body: z.string().trim().min(1).max(4000) })
   .strict();
-export const savedReplyUpdateSchema = savedReplyInputSchema.partial().strict();
+export const savedReplyUpdateSchema = partialForUpdate(savedReplyInputSchema);
 export type SavedReplyInput = z.infer<typeof savedReplyInputSchema>;
 
 export const supportSettingsSchema = z

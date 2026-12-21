@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 // Validated with Intl rather than a fixed list — throws on anything that
 // isn't a real IANA identifier (e.g. "IST"/"PST" abbreviations, which are
@@ -160,7 +160,8 @@ export const createLocationSchema = z
 
 export type CreateLocationInput = z.infer<typeof createLocationSchema>;
 
-export const updateLocationSchema = z
+/** The editable fields, without the "at least one" rule (zod can't omit or extend a refined object). */
+export const updateLocationFields = z
   .object({
     title: z.string().trim().min(1).max(200).optional(),
     description: z.string().max(5000).optional(),
@@ -186,8 +187,11 @@ export const updateLocationSchema = z
     space_type_ids: z.array(uuid).max(10).optional(),
     status: locationStatusSchema.optional(),
   })
-  .strict()
-  .refine((data) => Object.keys(data).length > 0, { message: "Provide at least one field to update." });
+  .strict();
+
+export const updateLocationSchema = updateLocationFields.refine((data) => Object.keys(data).length > 0, {
+  message: "Provide at least one field to update.",
+});
 
 export type UpdateLocationInput = z.infer<typeof updateLocationSchema>;
 

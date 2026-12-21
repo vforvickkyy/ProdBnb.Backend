@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Host payouts: bank details, earnings and the payouts the team records. */
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 /** Spaces and dashes people type in account numbers are dropped; what's left must be 9-18 digits. */
 const accountNumber = z

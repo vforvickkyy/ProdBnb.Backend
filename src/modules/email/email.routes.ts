@@ -93,7 +93,7 @@ const listQuery = z
     pageSize: z.coerce.number().int().min(1).max(100).default(25),
   })
   .strict();
-const idParams = z.object({ id: z.string().uuid() });
+const idParams = z.object({ id: z.guid() });
 
 adminEmailsRouter.get("/emails", can("campaigns.view"), validate({ query: listQuery }), async (req: Request, res: Response) => {
   const query = req.valid!.query as z.infer<typeof listQuery>;

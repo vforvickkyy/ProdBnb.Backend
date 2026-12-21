@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /** Booker account (website): refund requests, account deletion, payment history, profile photo. */
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const note = (max: number) => z.string().trim().min(1).max(max);
 
 export const idParamSchema = z.object({ id: uuid });

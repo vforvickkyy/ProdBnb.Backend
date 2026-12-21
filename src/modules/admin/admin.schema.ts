@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { createLocationSchema, listingCodeSchema, updateLocationSchema } from "../locations/locations.schema";
+import { createLocationSchema, listingCodeSchema, updateLocationFields } from "../locations/locations.schema";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 export const adminUserIdParamSchema = z.object({ id: uuid });
 export type AdminUserIdParam = z.infer<typeof adminUserIdParamSchema>;
@@ -368,8 +368,7 @@ export type LocationSectionParam = z.infer<typeof locationSectionParamSchema>;
  * (derived from updateLocationSchema, so the two can never drift), minus `status` -- which only
  * moves through the audited moderation actions -- plus an optional reason for the audit entry.
  */
-export const adminUpdateLocationSchema = updateLocationSchema
-  .innerType()
+export const adminUpdateLocationSchema = updateLocationFields
   .omit({ status: true })
   .extend({
     reason: z.string().trim().min(1).max(1000).optional(),

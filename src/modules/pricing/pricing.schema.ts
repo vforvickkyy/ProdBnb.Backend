@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { currencySchema } from "../locations/locations.schema";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 export const bookingTypeSchema = z.enum(["hourly", "half_day", "day", "multi_day"]);
 export type BookingType = z.infer<typeof bookingTypeSchema>;

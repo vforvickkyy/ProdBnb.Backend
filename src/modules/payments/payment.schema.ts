@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 // Cashfree's create-order API requires a 10-digit customer phone number
 // (§ Cashfree Orders API); ProdBnb doesn't collect one anywhere else on the

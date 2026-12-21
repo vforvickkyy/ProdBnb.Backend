@@ -13,7 +13,7 @@ import { writeAuditLog } from "./audit.service";
  * Audited as catalog changes (kind "places").
  */
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const aliases = z.array(z.string().trim().min(1).max(60)).max(20);
 
 export const searchPlaceIdParamSchema = z.object({ placeId: uuid });

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const version = z.string().trim().regex(/^\d+(\.\d+){0,3}$/, "A version like 1.4.2.");
 const nullableVersion = version.nullable().optional();
 const shortText = (max: number) => z.string().trim().max(max).nullable().optional();

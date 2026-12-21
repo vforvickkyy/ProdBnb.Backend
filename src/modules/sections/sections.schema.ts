@@ -42,7 +42,7 @@ export const updateSectionSchema = z
 
 export type UpdateSectionInput = z.infer<typeof updateSectionSchema>;
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 
 export const locationSectionParamsSchema = z.object({
   id: uuid,
