@@ -1,5 +1,6 @@
 import { env } from "../../config/env";
 import { adminClient } from "../../lib/supabase";
+import { haversineKm } from "../discover/distance";
 import { bookedIds, entries, type Entry } from "../discover/discover.service";
 import { NO_TASTE, type Taste } from "../discover/score";
 import { getVocab } from "../search/smartSearch";
@@ -53,7 +54,9 @@ export function citiesWithPhotos(places: Omit<HomeCity, "image_url">[], list: En
     .filter((p) => p.listing_count > 0)
     .map((p) => {
       const there = list.filter((e) => e.city.split(",")[0]!.trim().toLowerCase() === p.name.toLowerCase() && e.card.primary_media_url);
-      const photo = there.find((e) => !used.has(e.id)) ?? there[0];
+      // A place listings are near but not "in" (New Chandigarh) borrows a photo from around it.
+      const around = there.length > 0 ? there : list.filter((e) => e.card.primary_media_url && e.card.latitude !== null && e.card.longitude !== null && haversineKm(p.latitude, p.longitude, e.card.latitude, e.card.longitude) <= p.radius_km);
+      const photo = around.find((e) => !used.has(e.id)) ?? around[0];
       if (photo) used.add(photo.id);
       return { name: p.name, latitude: p.latitude, longitude: p.longitude, radius_km: p.radius_km, listing_count: p.listing_count, image_url: photo?.card.primary_media_url ?? null };
     });
