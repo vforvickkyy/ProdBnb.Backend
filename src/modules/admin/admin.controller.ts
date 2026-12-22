@@ -24,7 +24,7 @@ import { listDeliveryAttempts } from "./notifications.service";
 import { getAdminPayment, listAllPayments, listAllRefunds } from "./payments.service";
 import { getSystemStatus } from "./system.service";
 import { assertMaySuspend, getAdminUserDetail, restoreUser, suspendUser } from "./users.service";
-import { withHoldDeadline } from "./console.controller";
+import { withHoldDeadline } from "../bookings/holds";
 import { callerHasAdminPermission } from "./permissions";
 import { getPlatformSettings } from "../platform/settings.service";
 import { created, ok } from "../../utils/respond";

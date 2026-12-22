@@ -36,3 +36,28 @@ export function holdDeadline(createdAt: string, holdMinutes: number | null): str
   }
   return new Date(new Date(createdAt).getTime() + holdMinutes * 60_000).toISOString();
 }
+
+const SETTLED = new Set(["success", "partially_refunded", "refunded"]);
+
+interface HoldFields {
+  status: string;
+  pricing_status: string;
+  created_at: string;
+  quoted_at: string | null;
+  payments: { status: string }[];
+}
+
+/** Adds when an unpaid booking's hold lapses, so the booker (and the admin) can see how long is left to pay. */
+export function withHoldDeadline<T extends HoldFields>(booking: T, holdMinutes: number | null): T & { hold_expires_at: string | null } {
+  const active = booking.status === "requested" || booking.status === "confirmed";
+  const paid = booking.payments.some((p) => SETTLED.has(p.status));
+  // Same rule as expire_unpaid_bookings(): a request waiting for a price holds nothing; a quoted one
+  // has at least 24 hours from the quote.
+  if (!active || paid || booking.pricing_status === "awaiting_quote") {
+    return { ...booking, hold_expires_at: null };
+  }
+  if (booking.pricing_status === "quoted" && holdMinutes !== null) {
+    return { ...booking, hold_expires_at: holdDeadline(booking.quoted_at ?? booking.created_at, Math.max(holdMinutes, 1440)) };
+  }
+  return { ...booking, hold_expires_at: holdDeadline(booking.created_at, holdMinutes) };
+}

@@ -1408,7 +1408,10 @@ export async function cancelBooking(
     if (options.notify.booker) await notifyBookingCancelled(booking.booker_id, booking.id);
     if (options.notify.host && booking.location.host_id) await notifyBookingCancelled(booking.location.host_id, booking.id, "host");
   } else if (role === "booker") {
-    const location = await getVisibleLocationOrNull(supabase, row.location_id);
+    // The host never heard of a booking that wasn't paid for, so there is nothing to tell them. A
+    // request for a price is different: they were asked, so they hear it is off.
+    const knownToHost = row.pricing_status !== "priced" || row.total_amount_minor_units <= 0 || booking.payments.some((p) => p.status === "success");
+    const location = knownToHost ? await getVisibleLocationOrNull(supabase, row.location_id) : null;
     if (location) {
       await notifyBookingCancelled(location.host_id, booking.id, "host");
     }

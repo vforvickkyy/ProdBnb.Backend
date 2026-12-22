@@ -2,7 +2,6 @@ import { Request, Response } from "express";
 import { ForbiddenError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 import { created, ok } from "../../utils/respond";
-import { holdDeadline } from "../bookings/holds";
 import { BookingActionInput, BookingIdParam } from "../bookings/bookings.schema";
 import { BookingDetail, completeBooking, confirmBooking, rejectBooking } from "../bookings/bookings.service";
 import { updateLocation } from "../locations/locations.service";
@@ -52,23 +51,6 @@ import { clearSiteConfigCache } from "../site/integrations.service";
  * `isAdmin = true` is passed to the shared booking/location services deliberately: the permission
  * check that decides whether this caller may act as an admin on that resource already ran.
  */
-
-const SETTLED = new Set(["success", "partially_refunded", "refunded"]);
-
-/** Adds when an unpaid active booking's hold lapses -- an admin-only, informational field. */
-export function withHoldDeadline<T extends BookingDetail>(booking: T, holdMinutes: number | null): T & { hold_expires_at: string | null } {
-  const active = booking.status === "requested" || booking.status === "confirmed";
-  const paid = booking.payments.some((p) => SETTLED.has(p.status));
-  // Same rule as expire_unpaid_bookings(): a request waiting for a price holds nothing; a quoted one
-  // has at least 24 hours from the quote.
-  if (!active || paid || booking.pricing_status === "awaiting_quote") {
-    return { ...booking, hold_expires_at: null };
-  }
-  if (booking.pricing_status === "quoted" && holdMinutes !== null) {
-    return { ...booking, hold_expires_at: holdDeadline(booking.quoted_at ?? booking.created_at, Math.max(holdMinutes, 1440)) };
-  }
-  return { ...booking, hold_expires_at: holdDeadline(booking.created_at, holdMinutes) };
-}
 
 // -- Me / team ----------------------------------------------------------------------------------
 

@@ -961,6 +961,10 @@ minor units (e.g. paise for `INR`), never floating point.
 
 ### Contacts on a booking
 
+Create, list and detail carry `hold_expires_at`: when an unpaid booking is cancelled by itself (null once
+paid, cancelled, or while a price is awaited). Cancelling a booking that was never paid doesn't notify the
+host, because they were never told about it.
+
 `GET /v1/bookings/:id` adds contact details for the right person at the right time:
 
 - **The host**, once the booking is paid: `booker_contact: { phone, email }` (phone from the booker's
