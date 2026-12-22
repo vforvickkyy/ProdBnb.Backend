@@ -1,4 +1,5 @@
 import { SupabaseClient } from "@supabase/supabase-js";
+import { afterResponse } from "../../lib/afterResponse";
 import { ForbiddenError, NotFoundError } from "../../errors/AppError";
 import { closedPairs } from "./conversations.service";
 import { adminClient } from "../../lib/supabase";
@@ -200,11 +201,10 @@ export async function sendMessage(
 
   if (!error && inserted) {
     const message = inserted as MessageDetail;
-    // AFTER the durable write, never inside it. Awaited rather than
-    // fire-and-forget because a Vercel function may be frozen or torn down the
-    // moment it responds, which would silently drop the push. Guaranteed not to
-    // throw, so this cannot turn a stored message into a failed request.
-    await notifyNewMessage(senderId, conversationId, message.id);
+    // AFTER the durable write, never inside it, and after the sender has their answer:
+    // `afterResponse` keeps the Vercel function alive for it, so the push is never dropped, and a
+    // failure can't turn a stored message into a failed request.
+    await afterResponse(`Push for message ${message.id}`, () => notifyNewMessage(senderId, conversationId, message.id));
     return message;
   }
 

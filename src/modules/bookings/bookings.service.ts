@@ -1,4 +1,5 @@
 import { stopRinging } from "../notifications/ring.service";
+import { afterResponse } from "../../lib/afterResponse";
 import { scheduleHostReminders } from "../bookingOps/comms.service";
 import { SupabaseClient } from "@supabase/supabase-js";
 import { trackServerEvent } from "../analytics/analytics.service";
@@ -932,7 +933,7 @@ async function createPriceRequest(
   }
   const [row] = await withHiddenLocations([data as unknown as RawBookingRow]);
   const booking = toBookingDetail(row!);
-  await notifyQuoteRequested(location.host_id, booking.id);
+  await afterResponse(`Telling the host about ${booking.id}`, () => notifyQuoteRequested(location.host_id, booking.id));
   await scheduleHostReminders(booking.id);
   trackServerEvent(bookerId, "quote requested", analyticsProps(booking));
   return booking;
@@ -990,7 +991,7 @@ export async function sendQuote(
     }
     throw error;
   }
-  await notifyQuoteReady(booking.booker_id, booking.id);
+  await afterResponse(`Telling the booker about ${booking.id}`, () => notifyQuoteReady(booking.booker_id, booking.id));
   trackServerEvent(booking.booker_id, "quote sent", analyticsProps(booking));
   return booking;
 }
@@ -1302,9 +1303,11 @@ export async function confirmBooking(
   }
   const booking = await transitionBooking(bookingId, row.status, { status: "confirmed" });
   await logBookingEvent({ bookingId: booking.id, kind: "confirmed", actorId: callerId, role: isHost ? "host" : "admin" });
-  await notifyBookingConfirmed(booking.booker_id, booking.id);
-  // A paid request becomes invoiceable the moment it is accepted.
-  await issueInvoiceForBooking(booking.id).catch((error) => console.error(`Invoice for booking ${booking.id} not issued:`, error));
+  await afterResponse(`Follow-up of accepted booking ${booking.id}`, async () => {
+    await notifyBookingConfirmed(booking.booker_id, booking.id);
+    // A paid request becomes invoiceable the moment it is accepted.
+    await issueInvoiceForBooking(booking.id).catch((error) => console.error(`Invoice for booking ${booking.id} not issued:`, error));
+  });
   trackServerEvent(booking.booker_id, "booking confirmed", { ...analyticsProps(booking), by: isAdmin ? "admin" : "host" });
   return booking;
 }
@@ -1338,7 +1341,7 @@ export async function rejectBooking(
     cancellation_reason: input.reason ?? null,
   });
   await logBookingEvent({ bookingId: booking.id, kind: "declined", actorId: callerId, role: isHost ? "host" : "admin", note: input.reason ?? null });
-  await notifyBookingDeclined(booking.booker_id, booking.id);
+  await afterResponse(`Telling the booker about ${booking.id}`, () => notifyBookingDeclined(booking.booker_id, booking.id));
   trackServerEvent(booking.booker_id, "booking declined", analyticsProps(booking));
   // Booker account: money was taken for a booking that won't happen -- queue it for the team.
   await openRefundRequestAfterCancellation({
@@ -1404,20 +1407,23 @@ export async function cancelBooking(
   // Notify whichever party did NOT do the cancelling -- the booker cancelling
   // notifies the host, the host (or an admin) cancelling notifies the booker. The team cancelling
   // from the admin chooses who hears about it.
-  if (options.notify) {
-    if (options.notify.booker) await notifyBookingCancelled(booking.booker_id, booking.id);
-    if (options.notify.host && booking.location.host_id) await notifyBookingCancelled(booking.location.host_id, booking.id, "host");
-  } else if (role === "booker") {
-    // The host never heard of a booking that wasn't paid for, so there is nothing to tell them. A
-    // request for a price is different: they were asked, so they hear it is off.
-    const knownToHost = row.pricing_status !== "priced" || row.total_amount_minor_units <= 0 || booking.payments.some((p) => p.status === "success");
-    const location = knownToHost ? await getVisibleLocationOrNull(supabase, row.location_id) : null;
-    if (location) {
-      await notifyBookingCancelled(location.host_id, booking.id, "host");
+  // The emails, texts and pushes go out after the answer: they used to keep the person waiting for many seconds.
+  await afterResponse(`Notices of cancelled booking ${booking.id}`, async () => {
+    if (options.notify) {
+      if (options.notify.booker) await notifyBookingCancelled(booking.booker_id, booking.id);
+      if (options.notify.host && booking.location.host_id) await notifyBookingCancelled(booking.location.host_id, booking.id, "host");
+    } else if (role === "booker") {
+      // The host never heard of a booking that wasn't paid for, so there is nothing to tell them. A
+      // request for a price is different: they were asked, so they hear it is off.
+      const knownToHost = row.pricing_status !== "priced" || row.total_amount_minor_units <= 0 || booking.payments.some((p) => p.status === "success");
+      const location = knownToHost ? await getVisibleLocationOrNull(supabase, row.location_id) : null;
+      if (location) {
+        await notifyBookingCancelled(location.host_id, booking.id, "host");
+      }
+    } else {
+      await notifyBookingCancelled(booking.booker_id, booking.id);
     }
-  } else {
-    await notifyBookingCancelled(booking.booker_id, booking.id);
-  }
+  });
 
   // Booker account: a paid booking that was cancelled (by anyone) opens a refund request for the
   // team to decide. Nothing happens for an unpaid booking.

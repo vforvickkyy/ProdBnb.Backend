@@ -1,4 +1,5 @@
 import { ConflictError, NotFoundError, ValidationError } from "../../errors/AppError";
+import { afterResponse } from "../../lib/afterResponse";
 import { adminClient } from "../../lib/supabase";
 import { writeAuditLog } from "../admin/audit.service";
 import { notifyRefundRequestUpdate } from "../notifications/notification.service";
@@ -118,7 +119,7 @@ export async function openRefundRequestAfterCancellation(params: {
       source: params.source,
       reason: params.reason,
     });
-    await notifyRefundRequestUpdate(params.bookerId, params.bookingId, request.id, "opened");
+    await afterResponse(`Notice of refund request ${request.id}`, () => notifyRefundRequestUpdate(params.bookerId, params.bookingId, request.id, "opened"));
     return request;
   } catch (err) {
     console.error(`Could not open a refund request for booking ${params.bookingId}:`, err);
@@ -145,7 +146,7 @@ export async function createBookerRefundRequest(userId: string, bookingId: strin
   if (payment.remaining_minor_units <= 0) throw new ValidationError("This payment has already been refunded in full.");
   if (await pendingFor(payment.id)) throw new ConflictError("A refund request for this booking is already being reviewed.");
   const request = await insertRequest({ booking_id: bookingId, payment_id: payment.id, requested_by: userId, source: "booker", reason });
-  await notifyRefundRequestUpdate(userId, bookingId, request.id, "opened");
+  await afterResponse(`Notice of refund request ${request.id}`, () => notifyRefundRequestUpdate(userId, bookingId, request.id, "opened"));
   return request;
 }
 
@@ -289,7 +290,7 @@ export async function approveRefundRequest(adminId: string, requestId: string, i
     refund_id: refund.id,
     amount_minor_units: refund.amount_minor_units,
   });
-  await notifyRefundRequestUpdate(request.bookings.booker_id, request.booking_id, requestId, "approved");
+  await afterResponse(`Notice of refund request ${requestId}`, () => notifyRefundRequestUpdate(request.bookings.booker_id, request.booking_id, requestId, "approved"));
   return data as RefundRequest;
 }
 
@@ -309,6 +310,6 @@ export async function declineRefundRequest(adminId: string, requestId: string, n
     booking_id: request.booking_id,
     payment_id: request.payment_id,
   });
-  await notifyRefundRequestUpdate(request.bookings.booker_id, request.booking_id, requestId, "declined");
+  await afterResponse(`Notice of refund request ${requestId}`, () => notifyRefundRequestUpdate(request.bookings.booker_id, request.booking_id, requestId, "declined"));
   return data as RefundRequest;
 }
