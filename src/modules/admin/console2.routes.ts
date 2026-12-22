@@ -5,6 +5,17 @@ import { allowBrowserUploads } from "../../lib/r2";
 import { adminClient } from "../../lib/supabase";
 import { ok } from "../../utils/respond";
 import { writeAuditLog } from "./audit.service";
+import {
+  deleteHomeSectionHandler,
+  getHomeSectionsHandler,
+  homeSectionCreateSchema,
+  homeSectionIdParamSchema,
+  homeSectionOrderSchema,
+  homeSectionUpdateSchema,
+  patchHomeSectionHandler,
+  postHomeSectionHandler,
+  putHomeOrderHandler,
+} from "./homeSections";
 import { validate } from "../../middleware/validate";
 import {
   adminCreateLocationSchema,
@@ -126,6 +137,19 @@ adminConsole2Router.patch(
   patchSearchPlaceHandler
 );
 adminConsole2Router.delete("/search-places/:placeId", can("catalog.manage"), validate({ params: searchPlaceIdParamSchema }), deleteSearchPlaceHandler);
+
+// -- Home screen: the rows on the first screen of the website and the apps -----------------------------
+
+adminConsole2Router.get("/home-sections", can("locations.view"), getHomeSectionsHandler);
+adminConsole2Router.post("/home-sections", can("catalog.manage"), validate({ body: homeSectionCreateSchema }), postHomeSectionHandler);
+adminConsole2Router.put("/home-sections/order", can("catalog.manage"), validate({ body: homeSectionOrderSchema }), putHomeOrderHandler);
+adminConsole2Router.patch(
+  "/home-sections/:sectionId",
+  can("catalog.manage"),
+  validate({ params: homeSectionIdParamSchema, body: homeSectionUpdateSchema }),
+  patchHomeSectionHandler
+);
+adminConsole2Router.delete("/home-sections/:sectionId", can("catalog.manage"), validate({ params: homeSectionIdParamSchema }), deleteHomeSectionHandler);
 
 // -- Collections -----------------------------------------------------------------------------------
 

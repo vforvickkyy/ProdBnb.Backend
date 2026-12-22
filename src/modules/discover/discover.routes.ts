@@ -5,7 +5,7 @@ import { validate } from "../../middleware/validate";
 import { ok } from "../../utils/respond";
 import { discover } from "./discover.service";
 
-const ids = z
+export const listingIds = z
   .string()
   .max(1200)
   .optional()
@@ -17,9 +17,9 @@ export const discoverQuerySchema = z
     lat: z.coerce.number().min(-90).max(90).optional(),
     lng: z.coerce.number().min(-180).max(180).optional(),
     /** Listings this phone opened lately, newest first. */
-    viewed: ids,
+    viewed: listingIds,
     /** Listings saved on this phone. */
-    saved: ids,
+    saved: listingIds,
   })
   .refine((q) => (q.lat === undefined) === (q.lng === undefined), { message: "Send lat and lng together.", path: ["lat"] });
 

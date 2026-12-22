@@ -21,7 +21,7 @@ export interface DiscoverSection {
   items: SearchLocationCard[];
 }
 
-interface Entry extends Candidate {
+export interface Entry extends Candidate {
   card: SearchLocationCard;
 }
 
@@ -75,7 +75,7 @@ async function loadEntries(): Promise<Entry[]> {
     });
 }
 
-async function entries(): Promise<Entry[]> {
+export async function entries(): Promise<Entry[]> {
   if (env.NODE_ENV === "test") return loadEntries();
   if (cached && Date.now() - cached.at < TTL_MS) return cached.entries;
   const pending = loadEntries();
@@ -84,7 +84,7 @@ async function entries(): Promise<Entry[]> {
   return pending;
 }
 
-async function bookedIds(userId: string): Promise<string[]> {
+export async function bookedIds(userId: string): Promise<string[]> {
   const { data, error } = await adminClient
     .from("bookings")
     .select("location_id")

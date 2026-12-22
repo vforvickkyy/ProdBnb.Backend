@@ -4,6 +4,7 @@ import { getInvoiceSettings, issueCreditNotesForPayment, issueInvoiceForPayment,
 import { SupabaseClient } from "@supabase/supabase-js";
 import { env } from "../../config/env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
+import { afterResponse } from "../../lib/afterResponse";
 import { adminClient } from "../../lib/supabase";
 import { getPlatformSettings } from "../platform/settings.service";
 import { trackServerEvent } from "../analytics/analytics.service";
@@ -272,9 +273,26 @@ async function applyPaymentStatusUpdate(
     patch.failure_reason = resolvedFailureReason;
   }
 
-  const { data, error } = await adminClient.from("payments").update(patch).eq("id", paymentId).select(PAYMENT_COLUMNS).single();
-  if (error || !data) {
-    throw error ?? new Error("Failed to update payment.");
+  // Only if nobody changed it since we read it: the provider's webhook and the payer's own app often settle the same
+  // payment within the same second, and exactly one of them may do the follow-up work below.
+  const { data, error } = await adminClient
+    .from("payments")
+    .update(patch)
+    .eq("id", paymentId)
+    .eq("status", currentStatus)
+    .select(PAYMENT_COLUMNS)
+    .maybeSingle();
+  if (error) {
+    throw error;
+  }
+  if (!data) {
+    const { data: latest, error: latestError } = await adminClient.from("payments").select(PAYMENT_COLUMNS).eq("id", paymentId).single();
+    if (latestError || !latest) {
+      throw latestError ?? new Error("Failed to update payment.");
+    }
+    const row = latest as PaymentDetail;
+    // Settled by the other one: it is doing the rest. Otherwise (created -> pending) decide again from where it is now.
+    return TERMINAL_PAYMENT_STATUSES.has(row.status) ? row : applyPaymentStatusUpdate(row, incomingStatus, providerReferenceId, raw, failureReason, reportedAmount);
   }
   const payment = data as PaymentDetail;
 
@@ -283,52 +301,48 @@ async function applyPaymentStatusUpdate(
   // nextPaymentStatus() above already prevents `resolved` from moving once
   // terminal, so this only fires the first time success/failed is reached).
   if (resolved !== currentStatus && (resolved === "success" || resolved === "failed")) {
-    const bookerId = await getBookerId(payment.booking_id);
-    if (bookerId) {
-      if (resolved === "success") {
-        await notifyPaymentSuccess(bookerId, payment.booking_id, payment.id);
-      } else {
-        await notifyPaymentFailed(bookerId, payment.booking_id, payment.id);
-      }
-      trackServerEvent(bookerId, resolved === "success" ? "payment succeeded" : "payment failed", {
-        booking_id: payment.booking_id,
-        payment_id: payment.id,
-        amount_minor_units: payment.amount_minor_units,
-        currency: payment.currency,
-      });
-    }
-
-    // Phase 29.14-D: THIS is where a host learns about a booking.
-    //
-    // It used to fire in `createBooking()`, the moment the row was inserted and before any payment
-    // existed at all -- so a host was pushed "You have a new booking request" for a booking nobody
-    // had paid for, and payment is optional. This is the system's only server-authoritative
-    // confirmation that money actually moved: the provider's own settled result, reached from both
-    // the webhook and `POST /v1/payments/:id/verify`, never from anything the client claims.
-    //
-    // It sits inside the existing `resolved !== currentStatus` transition guard, which is what makes
-    // it fire exactly once: `nextPaymentStatus()` refuses to move an already-terminal payment, so a
-    // redelivered webhook, a retried verify, or a user reopening checkout all re-enter with
-    // `resolved === currentStatus` and skip this entirely. `notifyBookingRequestReceived` is
-    // additionally idempotent on `(user_id, source_event_id)`, so even a genuine double-transition
-    // could not produce a second notification or a second push.
-    if (resolved === "success") {
-      const hostId = await getHostIdForBooking(payment.booking_id);
-      if (hostId) {
-        await notifyBookingRequestReceived(hostId, payment.booking_id);
-        // Nudges at 2 h and 12 h if the host still hasn't answered (only while it's a request).
-        await scheduleHostReminders(payment.booking_id);
-      }
-      // The booker's papers. A numbered receipt for the money, always; the tax invoice only once the
-      // booking is also confirmed (an instant booking is; a request waits for the host). Never
-      // allowed to fail the payment -- anything missed shows up in the admin's "waiting for an
-      // invoice" count and can be issued from there.
-      await issueReceiptForPayment(payment.id).catch((error) => console.error(`Receipt for payment ${payment.id} not issued:`, error));
-      await issueInvoiceForPayment(payment.id).catch((error) => console.error(`Invoice for payment ${payment.id} not issued:`, error));
-    }
+    const outcome = resolved;
+    // The payer is looking at a screen that waits for this answer, so everyone is told after it is sent.
+    await afterResponse(`Follow-up of payment ${payment.id}`, () => settlePayment(payment, outcome));
   }
 
   return payment;
+}
+
+/** Everything that happens once a payment succeeds or fails: who is told, and the booker's papers. */
+async function settlePayment(payment: PaymentDetail, outcome: "success" | "failed"): Promise<void> {
+  const tellBooker = async (): Promise<void> => {
+    const bookerId = await getBookerId(payment.booking_id);
+    if (!bookerId) return;
+    await (outcome === "success" ? notifyPaymentSuccess : notifyPaymentFailed)(bookerId, payment.booking_id, payment.id);
+    trackServerEvent(bookerId, outcome === "success" ? "payment succeeded" : "payment failed", {
+      booking_id: payment.booking_id,
+      payment_id: payment.id,
+      amount_minor_units: payment.amount_minor_units,
+      currency: payment.currency,
+    });
+  };
+
+  // THIS is where a host learns about a booking: only once the provider itself has confirmed that money moved
+  // (webhook or `POST /v1/payments/:id/verify`), never when a booking is merely created. The guarded update above
+  // makes it happen once, and `notifyBookingRequestReceived` is idempotent on `(user_id, source_event_id)` as well.
+  const tellHost = async (): Promise<void> => {
+    const hostId = await getHostIdForBooking(payment.booking_id);
+    if (!hostId) return;
+    await notifyBookingRequestReceived(hostId, payment.booking_id);
+    // Nudges at 2 h and 12 h if the host still hasn't answered (only while it's a request).
+    await scheduleHostReminders(payment.booking_id);
+  };
+
+  // A numbered receipt for the money, always; the tax invoice only once the booking is also confirmed (an instant
+  // booking is; a request waits for the host). Anything missed shows up in the admin and can be issued from there.
+  const papers = async (): Promise<void> => {
+    await issueReceiptForPayment(payment.id).catch((error) => console.error(`Receipt for payment ${payment.id} not issued:`, error));
+    await issueInvoiceForPayment(payment.id).catch((error) => console.error(`Invoice for payment ${payment.id} not issued:`, error));
+  };
+
+  const results = await Promise.allSettled(outcome === "success" ? [tellHost(), tellBooker(), papers()] : [tellBooker()]);
+  for (const r of results) if (r.status === "rejected") console.error(`Payment ${payment.id}: a follow-up step failed:`, r.reason);
 }
 
 /**

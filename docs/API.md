@@ -278,7 +278,21 @@ GET /v1/locations?city=Mohali&parking_min=3&electricity_included=true&sort=price
 - The `city` filter matches the part before the first comma, so `Mohali` and `Mohali, Punjab`
   are the same city.
 
-### `GET /v1/discover`
+### `GET /v1/home`
+
+The home screen of the website and both apps, as the team arranged it in the admin (Listings -> Home screen).
+Works signed out. Optional query: `place` (a name from `cities`, e.g. `Manali`) or `lat` + `lng` (+ `label`, what to
+call that point; leave it out for the phone's own position), and `viewed` / `saved` as on `/v1/discover`.
+
+`data`: `{ place, cities, sections }`. `cities` is what the location picker offers:
+`{ name, latitude, longitude, radius_km, listing_count, image_url }`. Each section is
+`{ id, kind, title, subtitle, items, cities, show_all }`: draw them in the order given, `items` as listing cards
+(same shape as `GET /v1/locations`), `cities` as city tiles (kind `cities`). `show_all` is null, `{ collection }`
+(a slug) or search filters named as on `GET /v1/locations`. Rows with nothing to show are left out. Titles arrive
+ready to show: `{place}`, `{price}`, `{city}` and `{brand}` are already filled in. A change in the admin shows
+within about a minute.
+
+### `GET /v1/discover` (older app versions)
 
 The rows on the apps' Discover screen, already ranked (`src/modules/discover/score.ts`). Works signed out;
 signed in, it also uses the person's onboarding answers and bookings. Optional query: `lat` + `lng`, `viewed`

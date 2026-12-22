@@ -31,6 +31,13 @@ import { join } from "path";
 import { extendZodWithOpenApi, OpenApiGeneratorV3, OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import {
+  adminHomeSectionSchema,
+  homeSectionCreateSchema,
+  homeSectionIdParamSchema,
+  homeSectionOrderSchema,
+  homeSectionUpdateSchema,
+} from "../src/modules/admin/homeSections";
+import {
   adminSearchPlaceSchema,
   searchPlaceCreateSchema,
   searchPlaceIdParamSchema,
@@ -1427,6 +1434,52 @@ registry.registerPath({
   responses: { "200": okResponse(adminCatalogItemSchema), ...errorResponses },
 });
 // -- Search places (smart search areas) --------------------------------------------------------
+const homeSectionDoc = adminHomeSectionSchema.openapi("AdminHomeSection");
+registry.registerPath({
+  method: "get",
+  path: "/home-sections",
+  tags: ["Admin", "Home screen"],
+  summary: "The home screen's rows, in order (website, Android and iOS)",
+  security,
+  responses: { "200": okResponse(z.array(homeSectionDoc)), ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/home-sections",
+  tags: ["Admin", "Home screen"],
+  summary: "Add a row at the end (audited)",
+  security,
+  request: { body: jsonBody(homeSectionCreateSchema) },
+  responses: { "201": createdResponse(homeSectionDoc), ...errorResponses },
+});
+registry.registerPath({
+  method: "put",
+  path: "/home-sections/order",
+  tags: ["Admin", "Home screen"],
+  summary: "Replace the order (must list exactly the current rows; audited)",
+  security,
+  request: { body: jsonBody(homeSectionOrderSchema) },
+  responses: { "200": okResponse(z.array(homeSectionDoc)), ...errorResponses },
+});
+registry.registerPath({
+  method: "patch",
+  path: "/home-sections/{sectionId}",
+  tags: ["Admin", "Home screen"],
+  summary: "Edit a row or switch it on or off (audited)",
+  security,
+  request: { params: homeSectionIdParamSchema, body: jsonBody(homeSectionUpdateSchema) },
+  responses: { "200": okResponse(homeSectionDoc), ...errorResponses },
+});
+registry.registerPath({
+  method: "delete",
+  path: "/home-sections/{sectionId}",
+  tags: ["Admin", "Home screen"],
+  summary: "Remove a row (its collection and listings are untouched; audited)",
+  security,
+  request: { params: homeSectionIdParamSchema },
+  responses: { "200": okResponse(z.object({ deleted: z.boolean() })), ...errorResponses },
+});
+
 const adminSearchPlaceDoc = adminSearchPlaceSchema.openapi("AdminSearchPlace");
 registry.registerPath({
   method: "get",

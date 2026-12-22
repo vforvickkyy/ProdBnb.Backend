@@ -286,7 +286,8 @@ export async function listPublishedCollections(client: SupabaseClient): Promise<
   }
   const rows = (data ?? []) as CollectionRow[];
   const c = await counts(client, rows.map((r) => r.id));
-  return rows.map((r) => toSummary(r, c.get(r.id) ?? 0));
+  // One with nothing in it yet (a new "Featured") is not worth a tile.
+  return rows.map((r) => toSummary(r, c.get(r.id) ?? 0)).filter((r) => r.listing_count > 0);
 }
 
 export async function getPublishedCollection(client: SupabaseClient, idOrSlug: string): Promise<CollectionDetail> {
