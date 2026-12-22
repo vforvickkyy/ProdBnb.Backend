@@ -427,6 +427,12 @@ describe("Admin Console", () => {
       const { id } = await book(booker, locationId);
       expect((await request(app).post(`/v1/admin/bookings/${id}/confirm`).set(auth(moderator)).send({})).status).toBe(403);
 
+      // Not even the team can accept a booking nobody has paid for.
+      const unpaid = await request(app).post(`/v1/admin/bookings/${id}/confirm`).set(auth(support)).send({});
+      expect(unpaid.status).toBe(400);
+      expect(unpaid.body.error.message).toMatch(/hasn't been paid/);
+      await insertPayment(id, "success");
+
       const confirmed = await request(app).post(`/v1/admin/bookings/${id}/confirm`).set(auth(support)).send({});
       expect(confirmed.status).toBe(200);
       expect(confirmed.body.data.status).toBe("confirmed");

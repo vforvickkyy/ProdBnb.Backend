@@ -278,6 +278,16 @@ GET /v1/locations?city=Mohali&parking_min=3&electricity_included=true&sort=price
 - The `city` filter matches the part before the first comma, so `Mohali` and `Mohali, Punjab`
   are the same city.
 
+### `GET /v1/discover`
+
+The rows on the apps' Discover screen, already ranked (`src/modules/discover/score.ts`). Works signed out;
+signed in, it also uses the person's onboarding answers and bookings. Optional query: `lat` + `lng`, `viewed`
+and `saved` (comma-separated listing ids from the phone, newest first, up to 30 each). Nothing is stored.
+
+`data`: `{ personal, sections: [{ key, title, subtitle, city?, items }] }`, where `key` is `for_you`,
+`similar`, `near`, `popular`, `city`, `instant` or `new`, and `items` are the same cards as `GET /v1/locations`.
+A listing appears in one row only. Draw the rows in the order given and ignore a `key` you don't know.
+
 ### `GET /v1/cities`
 
 No authentication. The cities that have at least one published listing, for city landing pages

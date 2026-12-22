@@ -24,13 +24,20 @@ describe("booking pass and check-in", () => {
   let locationId: string;
   const bookings: string[] = [];
 
-  async function book(day: string, hour: number): Promise<{ id: string; code: string }> {
+  async function book(day: string, hour: number, paid = true): Promise<{ id: string; code: string }> {
     const res = await request(app)
       .post("/v1/bookings")
       .set(auth(booker))
       .send({ location_id: locationId, booking_type: "hourly", start_at: `${day}T${String(hour).padStart(2, "0")}:00:00+05:30`, end_at: `${day}T${String(hour + 1).padStart(2, "0")}:00:00+05:30` });
     expect(res.status, JSON.stringify(res.body)).toBe(201);
     bookings.push(res.body.data.id);
+    if (paid) {
+      const { error } = await adminClient.from("payments").insert({
+        booking_id: res.body.data.id, provider: "cashfree", provider_order_id: `pb_test_${res.body.data.id.replace(/-/g, "")}`,
+        status: "success", amount_minor_units: 80_000, currency: "INR",
+      });
+      expect(error).toBeNull();
+    }
     return { id: res.body.data.id, code: res.body.data.booking_code };
   }
   /** Moves a booking to start in an hour, so it can be checked in today. */
@@ -84,6 +91,17 @@ describe("booking pass and check-in", () => {
     expect(pdf.headers["content-disposition"]).toContain(`${b.code}-pass.pdf`);
     const sheet = await binary(request(app).get(`/v1/bookings/${b.id}/pass.pdf`).set(auth(host)));
     expect(sheet.headers["content-disposition"]).toContain(`${b.code}-booking-sheet.pdf`);
+  });
+
+  it("gives no pass, and lets nobody in, until the booking is paid", async () => {
+    // Instant booking: confirmed straight away, but the booker left the payment page.
+    const b = await book("2027-03-01", 15, false);
+    const mine = await request(app).get(`/v1/bookings/${b.id}/pass`).set(auth(booker));
+    expect(mine.body.data).toMatchObject({ valid: false, link: null, qr_svg: null });
+    const scan = await request(app).get(`/v1/passes/${b.code}`).set(auth(host));
+    expect(scan.body.data).toMatchObject({ valid: false, reason: "This booking hasn't been paid for yet." });
+    await startSoon(b.id, 7);
+    expect((await request(app).post(`/v1/bookings/${b.id}/check-in`).set(auth(host)).send({})).status).toBe(409);
   });
 
   it("shows a stranger little without the token, and the host the details", async () => {

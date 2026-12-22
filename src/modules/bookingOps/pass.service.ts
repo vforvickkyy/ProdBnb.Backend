@@ -44,10 +44,17 @@ interface BookingRefRow {
   check_in_method: string | null;
   checked_in_by: string | null;
   completed_at: string | null;
+  total_amount_minor_units: number;
+  payments: { status: string }[] | null;
   location: { id: string; title: string; city: string | null; area: string | null; timezone: string | null; host_id: string } | null;
 }
 const REF_COLUMNS =
-  "id, booking_code, pass_token, status, booker_id, start_at, end_at, checked_in_at, check_in_method, checked_in_by, completed_at, location:locations(id, title, city, area, timezone, host_id)";
+  "id, booking_code, pass_token, status, booker_id, start_at, end_at, checked_in_at, check_in_method, checked_in_by, completed_at, total_amount_minor_units, payments(status), location:locations(id, title, city, area, timezone, host_id)";
+
+/** Paid for, or free. An unpaid booking has no pass: it can be confirmed (instant booking) before it is paid. */
+function isPaid(row: BookingRefRow): boolean {
+  return row.total_amount_minor_units <= 0 || (row.payments ?? []).some((p) => ["success", "partially_refunded", "refunded"].includes(p.status));
+}
 
 async function byId(id: string): Promise<BookingRefRow | null> {
   const { data, error } = await adminClient.from("bookings").select(REF_COLUMNS).eq("id", id).maybeSingle();
@@ -123,6 +130,7 @@ export async function viewPass(code: string, token: string | null, viewerId: str
   if (row.status === "cancelled") reason = "This booking was cancelled.";
   else if (row.status === "rejected") reason = "This booking was declined.";
   else if (row.status === "requested") reason = "This booking hasn't been confirmed yet.";
+  else if (!isPaid(row)) reason = "This booking hasn't been paid for yet.";
   const valid = reason === null;
 
   let details: PassView["details"] = null;
@@ -186,6 +194,7 @@ export async function checkIn(input: {
     };
     throw new ConflictError(why[row.status] ?? `This booking can't be checked in (${row.status}).`);
   }
+  if (!isPaid(row)) throw new ConflictError("This booking hasn't been paid for yet, so it can't be checked in.");
   // Arrivals are accepted from 12 hours before the start until the end of the slot.
   const now = Date.now();
   if (now < new Date(row.start_at).getTime() - 12 * 3_600_000) {
@@ -215,8 +224,8 @@ export async function passFor(bookingId: string, viewer: { id: string; isAdmin: 
   const row = await byId(bookingId);
   if (!row) throw new NotFoundError("Booking not found.");
   const audience = audienceOf(row, viewer);
-  const valid = row.status === "confirmed" || row.status === "completed";
-  const withQr = audience !== "host" && LIVE.includes(row.status);
+  const valid = (row.status === "confirmed" || row.status === "completed") && isPaid(row);
+  const withQr = audience !== "host" && LIVE.includes(row.status) && isPaid(row);
   const link = withQr ? passLink(row.booking_code, row.pass_token) : null;
   return { audience, booking_code: row.booking_code, link, qr_svg: link ? await qrSvg(link) : null, valid };
 }
@@ -297,7 +306,8 @@ async function renderPassPdf(ctx: BookingContext, row: BookingRefRow, audience: 
   y -= 36;
 
   const status = STATUS_WORDS[row.status] ?? row.status;
-  const confirmed = row.status === "confirmed" || row.status === "completed";
+  // Address and phone numbers go on paper only once it is paid as well as confirmed.
+  const confirmed = (row.status === "confirmed" || row.status === "completed") && isPaid(row);
   const withQr = audience !== "host" && LIVE.includes(row.status);
 
   // Code, listing, slot (left) and the QR (right)

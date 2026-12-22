@@ -719,7 +719,18 @@ export async function createBooking(
   bookerId: string,
   input: CreateBookingInput
 ): Promise<BookingDetail> {
-  const location = await getVisibleLocationOrNull(supabase, input.location_id);
+  // Checks that don't depend on each other run together: each is a round trip to the database, and one
+  // after another they were most of the wait after tapping "Pay".
+  const [location, , settings, shoot] = await Promise.all([
+    getVisibleLocationOrNull(supabase, input.location_id),
+    ensureUnderOpenRequestLimit(bookerId),
+    getPlatformSettings(),
+    shootColumns(input),
+    // Admin Console: release any lapsed unpaid hold on this location first, so a slot an abandoned
+    // checkout was squatting on is bookable the moment its hold runs out -- not up to a minute later
+    // when the pg_cron sweep gets to it. A no-op (no round trip) while expiry is off.
+    expireUnpaidHolds(input.location_id),
+  ]);
   // A booker may only ever book a live, published listing — even a host or
   // admin previewing their own draft via getVisibleLocationOrNull can't
   // "book" it; that function answers visibility, not bookability.
@@ -727,19 +738,22 @@ export async function createBooking(
     throw new NotFoundError("Location not found.");
   }
 
-  await ensureUnderOpenRequestLimit(bookerId);
-
   if (location.price_on_request) {
     return createPriceRequest(supabase, bookerId, location, input);
   }
 
   const interval = await resolveInterval(supabase, input.location_id, input);
 
-  // Admin Console: release any lapsed unpaid hold on this location first, so a slot an abandoned
-  // checkout was squatting on is bookable the moment its hold runs out -- not up to a minute later
-  // when the pg_cron sweep gets to it. A no-op (no round trip) while expiry is off.
-  await expireUnpaidHolds(input.location_id);
-
+  // Both may refuse; the availability answer is the one shown first.
+  const pricingPromise = calculateBookingPrice(
+    supabase,
+    input.location_id,
+    input.booking_type as BookingType,
+    interval.start_at,
+    interval.end_at,
+    location.timezone
+  );
+  pricingPromise.catch(() => undefined);
   const { data: available, error: availabilityError } = await supabase.rpc("is_interval_available", {
     _location_id: input.location_id,
     _start_at: interval.start_at,
@@ -752,14 +766,7 @@ export async function createBooking(
     throw new ValidationError("The requested time is not available.");
   }
 
-  const pricing = await calculateBookingPrice(
-    supabase,
-    input.location_id,
-    input.booking_type as BookingType,
-    interval.start_at,
-    interval.end_at,
-    location.timezone
-  );
+  const pricing = await pricingPromise;
   // A type priced at 0 is only bookable as a request (it is hidden from the listing's options).
   if (pricing.base_amount_minor_units <= 0) {
     throw new ValidationError("This location does not offer that booking type.");
@@ -776,7 +783,7 @@ export async function createBooking(
   // Admin Console: platform fee and tax from platform_settings, applied on top of the location's own
   // price. Both default to 0, in which case `charges.total_amount_minor_units === base` and every
   // booking prices exactly as it always has. The snapshot below records whichever rates applied.
-  const charges = platformCharges(pricing.base_amount_minor_units - discount, await getPlatformSettings());
+  const charges = platformCharges(pricing.base_amount_minor_units - discount, settings);
   const status = location.instant_booking_enabled ? "confirmed" : "requested";
 
   // Every authorization/business-rule check above already ran against the
@@ -803,7 +810,7 @@ export async function createBooking(
       discount_funded_by: applied ? applied.coupon.owner_type : null,
       total_amount_minor_units: charges.total_amount_minor_units,
       currency: pricing.currency,
-      ...(await shootColumns(input)),
+      ...shoot,
     })
     .select(BOOKING_DETAIL_SELECT)
     .single();
@@ -1199,6 +1206,7 @@ interface BookingAccess {
     booker_id: string;
     status: string;
     pricing_status: PricingStatus;
+    total_amount_minor_units: number;
     start_at: string;
     end_at: string;
   };
@@ -1214,7 +1222,7 @@ interface BookingAccess {
 async function loadBookingAccess(supabase: SupabaseClient, callerId: string, bookingId: string): Promise<BookingAccess> {
   const { data, error } = await supabase
     .from("bookings")
-    .select("id, location_id, booker_id, status, pricing_status, start_at, end_at")
+    .select("id, location_id, booker_id, status, pricing_status, total_amount_minor_units, start_at, end_at")
     .eq("id", bookingId)
     .maybeSingle();
   if (error) {
@@ -1284,14 +1292,13 @@ export async function confirmBooking(
   if (row.pricing_status === "awaiting_quote") {
     throw new ValidationError("This is a price request: send a price to accept it.");
   }
-  if (!isAdmin && !(await hasSettledPayment(bookingId))) {
-    // Phase 29.14-D defence in depth: the host list already excludes unpaid bookings, but the gate
-    // must not be a property of one query's shape. A host who reached this id another way still
-    // cannot act on a booking nobody has paid for.
-    //
-    // Admins are exempt for the same reason they are exempt from the list gate: this restricts what
-    // a HOST is asked to act on, and an admin resolving a stuck booking must not be locked out of it.
-    throw new ValidationError("This booking has not been paid for yet.");
+  if (row.total_amount_minor_units > 0 && !(await hasSettledPayment(bookingId))) {
+    // Nobody confirms a booking that isn't paid for: not the host, and not the team either. Admins used
+    // to be exempt, which let an abandoned checkout be accepted by hand: the booker was told they were
+    // confirmed without having paid. A stuck unpaid booking can still be declined or cancelled.
+    throw new ValidationError(
+      isAdmin && !isHost ? "This booking hasn't been paid for yet, so it can't be accepted. The booker has to pay first." : "This booking has not been paid for yet."
+    );
   }
   const booking = await transitionBooking(bookingId, row.status, { status: "confirmed" });
   await logBookingEvent({ bookingId: booking.id, kind: "confirmed", actorId: callerId, role: isHost ? "host" : "admin" });

@@ -34,6 +34,7 @@ import { bookingsRouter } from "./modules/bookings/bookings.routes";
 import { catalogRouter } from "./modules/catalog/catalog.routes";
 import { devicesRouter } from "./modules/devices/device.routes";
 import { locationsRouter } from "./modules/locations/locations.routes";
+import { discoverRouter } from "./modules/discover/discover.routes";
 import { mediaRouter } from "./modules/media/media.routes";
 import { messagingRouter } from "./modules/messaging/messaging.routes";
 import { notificationsRouter } from "./modules/notifications/notification.routes";
@@ -151,6 +152,7 @@ export function createApp(): Express {
   app.use("/v1", rolesRouter);
   app.use("/v1", billingRouter);
   app.use("/v1", locationsRouter);
+  app.use("/v1", discoverRouter);
   app.use("/v1", mediaRouter);
   app.use("/v1", sectionsRouter);
   app.use("/v1", availabilityRouter);
