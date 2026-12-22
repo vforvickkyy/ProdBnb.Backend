@@ -1005,6 +1005,8 @@ export interface LocationCard {
   price_on_request: boolean;
   status: string;
   host_id: string;
+  /** Its main type of place ("Farmhouse"), else its category: what cards say under the title. */
+  type_name: string | null;
   cover_url: string | null;
   starting_price: { amount_minor_units: number; currency: string; booking_type: string } | null;
 }
@@ -1014,12 +1016,19 @@ export interface LocationCard {
  * visibility: pass the service-role client for admin views, the caller's client for public ones --
  * RLS then hides unpublished listings and their photos exactly as it does everywhere else.
  */
+type CardRow = Omit<LocationCard, "cover_url" | "starting_price" | "type_name"> & {
+  location_space_types?: { space_types: { name: string } | null }[];
+  location_categories?: { categories: { name: string } | null }[];
+};
 export async function getLocationCards(client: SupabaseClient, ids: string[]): Promise<LocationCard[]> {
   if (ids.length === 0) {
     return [];
   }
   const [locationsResult, mediaResult, pricingResult] = await Promise.all([
-    client.from("locations").select("id, title, city, region, country, area, price_on_request, status, host_id").in("id", ids),
+    client
+      .from("locations")
+      .select("id, title, city, region, country, area, price_on_request, status, host_id, location_space_types ( space_types ( name ) ), location_categories ( categories ( name ) )")
+      .in("id", ids),
     client
       .from("location_media")
       .select("location_id, storage_key, media_type, position, section_id")
@@ -1045,7 +1054,10 @@ export async function getLocationCards(client: SupabaseClient, ids: string[]): P
     currency: string;
   }[];
   const byId = new Map(
-    ((locationsResult.data ?? []) as Omit<LocationCard, "cover_url" | "starting_price">[]).map((l) => [l.id, l])
+    ((locationsResult.data ?? []) as unknown as CardRow[]).map(({ location_space_types, location_categories, ...l }) => [
+      l.id,
+      { ...l, type_name: location_space_types?.[0]?.space_types?.name ?? location_categories?.[0]?.categories?.name ?? null },
+    ])
   );
 
   return ids
