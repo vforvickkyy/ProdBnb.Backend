@@ -227,7 +227,8 @@ untag listings per item. Public `GET /v1/categories` (etc.) adds `description` +
 
 Collections (`collections`, `collection_locations`) are curated, ordered sets of listings with a
 cover and a publish toggle. Public: `GET /v1/collections`, `GET /v1/collections/:idOrSlug` — RLS
-returns only published collections and only published listings inside them.
+returns only published collections and only published listings inside them. Each listing carries `type_name`,
+its first space type (else its category), for the second line of the card.
 
 ## Messaging: channels, announcements, direct notifications
 
