@@ -1,6 +1,7 @@
 import { env } from "../../config/env";
 import { ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
+import { publicUrlFor } from "../../lib/r2";
 import { writeAuditLog } from "../admin/audit.service";
 import { getPlatformSettings } from "../platform/settings.service";
 import { SaveGoogleMapsInput, SavePosthogInput, SaveVercelInput, SiteProvider } from "./site.schema";
@@ -300,10 +301,11 @@ export interface SiteSettings {
   primary_domain: string | null;
   /** Contact address shown on the website (footer, pages). */
   support_email: string | null;
+  hero_storage_key: string | null;
   updated_at: string;
 }
 
-const SITE_SETTINGS_COLUMNS = "id, primary_domain, support_email, updated_at";
+const SITE_SETTINGS_COLUMNS = "id, primary_domain, support_email, hero_storage_key, updated_at";
 
 export async function getSiteSettings(): Promise<SiteSettings> {
   const { data, error } = await adminClient.from("site_settings").select(SITE_SETTINGS_COLUMNS).eq("singleton", true).single();
@@ -354,6 +356,8 @@ export async function browserUploadOrigins(): Promise<string[]> {
 
 export interface PublicSiteConfig {
   site: { primary_domain: string | null; url: string | null; support_email: string | null };
+  /** The photo behind the search box on the home page (Listings -> Home screen); null for none. */
+  home: { hero_image_url: string | null };
   maps: { provider: "google"; browser_key: string; map_id: string | null } | null;
   features: { availability_requires_login: boolean };
   /** Which sign-in buttons to show, and how many digits an email code has. */
@@ -430,6 +434,7 @@ export async function getPublicSiteConfig(): Promise<PublicSiteConfig> {
       url: settings.primary_domain ? `https://${settings.primary_domain}` : null,
       support_email: settings.support_email,
     },
+    home: { hero_image_url: settings.hero_storage_key ? publicUrlFor(settings.hero_storage_key) : null },
     maps: browserKey ? { provider: "google", browser_key: browserKey, map_id: (maps!.config.map_id as string | null) ?? null } : null,
     features: { availability_requires_login: platform.availability_requires_login },
     auth: signIn,

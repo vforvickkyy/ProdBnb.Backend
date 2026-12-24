@@ -2952,7 +2952,9 @@
               "new",
               "recently_viewed",
               "cities",
-              "for_you"
+              "for_you",
+              "shoot_types",
+              "space_types"
             ]
           },
           "title": {
@@ -2991,6 +2993,13 @@
           },
           "item_limit": {
             "type": "integer"
+          },
+          "layout": {
+            "type": "string",
+            "enum": [
+              "row",
+              "grid"
+            ]
           }
         },
         "required": [
@@ -3006,7 +3015,20 @@
           "price_max_minor",
           "radius_km",
           "nearby_only",
-          "item_limit"
+          "item_limit",
+          "layout"
+        ]
+      },
+      "AdminHomeHero": {
+        "type": "object",
+        "properties": {
+          "image_url": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "image_url"
         ]
       },
       "AdminSearchPlace": {
@@ -13979,7 +14001,9 @@
                       "new",
                       "recently_viewed",
                       "cities",
-                      "for_you"
+                      "for_you",
+                      "shoot_types",
+                      "space_types"
                     ]
                   },
                   "title": {
@@ -14032,6 +14056,14 @@
                     "minimum": 1,
                     "maximum": 20,
                     "default": 10
+                  },
+                  "layout": {
+                    "type": "string",
+                    "enum": [
+                      "row",
+                      "grid"
+                    ],
+                    "default": "row"
                   }
                 },
                 "required": [
@@ -14225,6 +14257,13 @@
                     "type": "integer",
                     "minimum": 1,
                     "maximum": 20
+                  },
+                  "layout": {
+                    "type": "string",
+                    "enum": [
+                      "row",
+                      "grid"
+                    ]
                   }
                 },
                 "additionalProperties": false
@@ -14305,6 +14344,237 @@
                       "required": [
                         "deleted"
                       ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/home-hero": {
+      "get": {
+        "tags": [
+          "Admin",
+          "Home screen"
+        ],
+        "summary": "The photo behind the search box on the home screen",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminHomeHero"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Admin",
+          "Home screen"
+        ],
+        "summary": "Use the uploaded photo (audited)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "storage_key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "storage_key"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminHomeHero"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Admin",
+          "Home screen"
+        ],
+        "summary": "Remove the home photo (audited)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/AdminHomeHero"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error"
+          },
+          "401": {
+            "description": "Missing/invalid bearer token"
+          },
+          "403": {
+            "description": "Authenticated but not an admin"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/home-hero/upload": {
+      "post": {
+        "tags": [
+          "Admin",
+          "Home screen"
+        ],
+        "summary": "Presigned PUT for the home photo (then PUT /home-hero with the storage_key)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "content_type": {
+                    "type": "string",
+                    "enum": [
+                      "image/jpeg",
+                      "image/png",
+                      "image/webp"
+                    ]
+                  },
+                  "size_bytes": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "exclusiveMinimum": true
+                  }
+                },
+                "required": [
+                  "content_type",
+                  "size_bytes"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/CoverUploadAuthorization"
                     }
                   },
                   "required": [

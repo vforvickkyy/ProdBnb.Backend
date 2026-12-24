@@ -19,11 +19,11 @@ function entry(id: string, over: Partial<Entry> = {}, at: HomeCity = CHD): Entry
 }
 let n = 0;
 const row = (over: Partial<HomeSectionRow>): HomeSectionRow => ({
-  id: `r${n++}`, kind: "near", title: "T", subtitle: "", position: n, is_enabled: true, collection_id: null, auto_fill: false, city: null, price_max_minor: null, radius_km: 25, nearby_only: false, item_limit: 10, ...over,
+  id: `r${n++}`, kind: "near", title: "T", subtitle: "", position: n, is_enabled: true, collection_id: null, auto_fill: false, city: null, price_max_minor: null, radius_km: 25, nearby_only: false, item_limit: 10, layout: "row", ...over,
 });
 const entries = [entry("a", { price_minor: 400_000 }), entry("b", { instant: true }), entry("c", { bookings_90d: 4 }), entry("m1", { price_minor: 300_000, created_at: "2026-12-01T00:00:00Z" }, MANALI), entry("m2", {}, MANALI)];
 const build = (rows: HomeSectionRow[], over: Partial<HomeInput> = {}) =>
-  buildHome({ rows, collections: new Map(), entries, cities: [CHD, MANALI], place: null, taste: null, viewed: [], userId: null, brand: "Brand", now: NOW, ...over });
+  buildHome({ rows, collections: new Map(), entries, cities: [CHD, MANALI], shootTypes: [{ id: "f", name: "Film", image_url: "https://x/f.jpg" }, { id: "o", name: "Other", image_url: null }], spaceTypes: [{ id: "s", name: "Studio", image_url: null }], place: null, taste: null, viewed: [], userId: null, brand: "Brand", now: NOW, ...over });
 const ids = (s: { items: { id: string }[] } | undefined) => s?.items.map((i) => i.id);
 const manali = resolvePlace({ place: "manali" }, [CHD, MANALI]);
 
@@ -64,6 +64,18 @@ describe("home rows", () => {
     const r = build([row({ kind: "recently_viewed" }), row({ kind: "cities", item_limit: 1 })], { viewed: ["c", "x", "a"] });
     expect(ids(r[0])).toEqual(["c", "a"]);
     expect(r[1]!.cities.map((c) => c.name)).toEqual(["Chandigarh"]);
+  });
+
+  it("shows shoot types and types of space where the team put them, without the catch-all", () => {
+    const r = build([row({ kind: "space_types", title: "Spaces" }), row({ kind: "new" }), row({ kind: "shoot_types", title: "Shoots" })]);
+    expect(r.map((s) => s.kind)).toEqual(["space_types", "new", "shoot_types"]);
+    expect(r[2]!.types).toEqual([{ id: "f", name: "Film", image_url: "https://x/f.jpg" }]);
+    expect(r[1]!.types).toEqual([]);
+  });
+
+  it("keeps a two-across section even, and says how each is laid out", () => {
+    const r = build([row({ kind: "new", layout: "grid" }), row({ kind: "new" })]);
+    expect(r.map((s) => [s.layout, s.items.length])).toEqual([["grid", 4], ["row", 5]]);
   });
 
   it("never suggests someone their own place", () => {

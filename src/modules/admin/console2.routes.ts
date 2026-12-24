@@ -6,7 +6,11 @@ import { adminClient } from "../../lib/supabase";
 import { ok } from "../../utils/respond";
 import { writeAuditLog } from "./audit.service";
 import {
+  deleteHomeHeroHandler,
   deleteHomeSectionHandler,
+  getHomeHeroHandler,
+  postHomeHeroUploadHandler,
+  putHomeHeroHandler,
   getHomeSectionsHandler,
   homeSectionCreateSchema,
   homeSectionIdParamSchema,
@@ -150,6 +154,11 @@ adminConsole2Router.patch(
   patchHomeSectionHandler
 );
 adminConsole2Router.delete("/home-sections/:sectionId", can("catalog.manage"), validate({ params: homeSectionIdParamSchema }), deleteHomeSectionHandler);
+
+adminConsole2Router.get("/home-hero", can("locations.view"), getHomeHeroHandler);
+adminConsole2Router.post("/home-hero/upload", can("catalog.manage"), validate({ body: coverUploadRequestSchema }), postHomeHeroUploadHandler);
+adminConsole2Router.put("/home-hero", can("catalog.manage"), validate({ body: coverCompleteSchema }), putHomeHeroHandler);
+adminConsole2Router.delete("/home-hero", can("catalog.manage"), deleteHomeHeroHandler);
 
 // -- Collections -----------------------------------------------------------------------------------
 

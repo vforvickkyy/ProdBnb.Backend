@@ -31,6 +31,7 @@ import { join } from "path";
 import { extendZodWithOpenApi, OpenApiGeneratorV3, OpenAPIRegistry } from "@asteasolutions/zod-to-openapi";
 import { z } from "zod";
 import {
+  adminHomeHeroSchema,
   adminHomeSectionSchema,
   homeSectionCreateSchema,
   homeSectionIdParamSchema,
@@ -1478,6 +1479,42 @@ registry.registerPath({
   security,
   request: { params: homeSectionIdParamSchema },
   responses: { "200": okResponse(z.object({ deleted: z.boolean() })), ...errorResponses },
+});
+
+const homeHeroDoc = adminHomeHeroSchema.openapi("AdminHomeHero");
+registry.registerPath({
+  method: "get",
+  path: "/home-hero",
+  tags: ["Admin", "Home screen"],
+  summary: "The photo behind the search box on the home screen",
+  security,
+  responses: { "200": okResponse(homeHeroDoc), ...errorResponses },
+});
+registry.registerPath({
+  method: "post",
+  path: "/home-hero/upload",
+  tags: ["Admin", "Home screen"],
+  summary: "Presigned PUT for the home photo (then PUT /home-hero with the storage_key)",
+  security,
+  request: { body: jsonBody(coverUploadRequestSchema) },
+  responses: { "201": createdResponse(coverUploadAuthorizationSchema), ...errorResponses },
+});
+registry.registerPath({
+  method: "put",
+  path: "/home-hero",
+  tags: ["Admin", "Home screen"],
+  summary: "Use the uploaded photo (audited)",
+  security,
+  request: { body: jsonBody(coverCompleteSchema) },
+  responses: { "200": okResponse(homeHeroDoc), ...errorResponses },
+});
+registry.registerPath({
+  method: "delete",
+  path: "/home-hero",
+  tags: ["Admin", "Home screen"],
+  summary: "Remove the home photo (audited)",
+  security,
+  responses: { "200": okResponse(homeHeroDoc), ...errorResponses },
 });
 
 const adminSearchPlaceDoc = adminSearchPlaceSchema.openapi("AdminSearchPlace");

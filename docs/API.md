@@ -284,10 +284,14 @@ The home screen of the website and both apps, as the team arranged it in the adm
 Works signed out. Optional query: `place` (a name from `cities`, e.g. `Manali`) or `lat` + `lng` (+ `label`, what to
 call that point; leave it out for the phone's own position), and `viewed` / `saved` as on `/v1/discover`.
 
-`data`: `{ place, cities, sections }`. `cities` is what the location picker offers:
+`data`: `{ hero_image_url, place, cities, sections }`. `hero_image_url` is the one photo behind the search box, or null;
+a new photo gets a new address, so it can be cached for good (the website reads it from `GET /v1/site-config`,
+`home.hero_image_url`). `cities` is what the location picker offers:
 `{ name, latitude, longitude, radius_km, listing_count, image_url }`. Each section is
-`{ id, kind, title, subtitle, items, cities, show_all }`: draw them in the order given, `items` as listing cards
-(same shape as `GET /v1/locations`), `cities` as city tiles (kind `cities`). `show_all` is null, `{ collection }`
+`{ id, kind, layout, title, subtitle, items, cities, types, show_all }`: draw them in the order given, `items` as listing cards
+(same shape as `GET /v1/locations`), `cities` as city tiles (kind `cities`), `types` as
+`{ id, name, image_url }` tiles (kinds `shoot_types` and `space_types`: a shoot type or category id to search with).
+`layout` says how listings go: `row` slides sideways, `grid` is two across, going down the page. `show_all` is null, `{ collection }`
 (a slug) or search filters named as on `GET /v1/locations`. Rows with nothing to show are left out. Titles arrive
 ready to show: `{place}`, `{price}`, `{city}` and `{brand}` are already filled in. A change in the admin shows
 within about a minute.

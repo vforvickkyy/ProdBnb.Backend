@@ -71,9 +71,12 @@ export async function verifyUploadedCover(prefix: string, key: string): Promise<
   }
 }
 
+/** Where cover uploads live. A cover set by hand to a listing's own photo is not ours to delete. */
+const COVER_PREFIXES = ["catalog/", "collections/", "site/"];
+
 /** Best-effort cleanup of a replaced cover; an orphaned object is harmless, a failed request is not. */
 export async function discardCover(key: string | null | undefined): Promise<void> {
-  if (!key) {
+  if (!key || !COVER_PREFIXES.some((p) => key.startsWith(p))) {
     return;
   }
   try {

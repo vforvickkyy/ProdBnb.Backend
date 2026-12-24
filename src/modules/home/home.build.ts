@@ -7,8 +7,12 @@ import type { SearchLocationCard } from "../search/search.service";
  * Turns the home screen's rows (managed in the admin) into listings. Pure functions, no database: what to show for
  * each kind of row is decided here and nowhere else, so the website, Android and iOS always agree.
  */
-export const HOME_KINDS = ["collection", "near", "under_price", "popular", "instant", "city", "new", "recently_viewed", "cities", "for_you"] as const;
+export const HOME_KINDS = ["collection", "near", "under_price", "popular", "instant", "city", "new", "recently_viewed", "cities", "for_you", "shoot_types", "space_types"] as const;
 export type HomeKind = (typeof HOME_KINDS)[number];
+
+/** How a row of listings is drawn: one line that slides sideways, or two across going down the page. */
+export const HOME_LAYOUTS = ["row", "grid"] as const;
+export type HomeLayout = (typeof HOME_LAYOUTS)[number];
 
 export interface HomeSectionRow {
   id: string;
@@ -24,12 +28,20 @@ export interface HomeSectionRow {
   radius_km: number;
   nearby_only: boolean;
   item_limit: number;
+  layout: HomeLayout;
 }
 
 export interface HomeCollection {
   slug: string;
   is_published: boolean;
   location_ids: string[];
+}
+
+/** A shoot type or a type of space, with its cover from the catalogue. */
+export interface HomeType {
+  id: string;
+  name: string;
+  image_url: string | null;
 }
 
 /** A place someone can pick: a city chip. */
@@ -67,10 +79,13 @@ export interface HomeShowAll {
 export interface HomeSection {
   id: string;
   kind: HomeKind;
+  layout: HomeLayout;
   title: string;
   subtitle: string;
   items: SearchLocationCard[];
   cities: HomeCity[];
+  /** Kinds shoot_types and space_types. */
+  types: HomeType[];
   show_all: HomeShowAll | null;
 }
 
@@ -79,6 +94,8 @@ export interface HomeInput {
   collections: Map<string, HomeCollection>;
   entries: Entry[];
   cities: HomeCity[];
+  shootTypes: HomeType[];
+  spaceTypes: HomeType[];
   place: HomePlace | null;
   taste: Taste | null;
   viewed: string[];
@@ -105,6 +122,10 @@ export function fillWords(text: string, words: { place: string; price: string; c
     .trim();
   return filled ? filled[0]!.toUpperCase() + filled.slice(1) : "";
 }
+
+/** "Other" is an answer on a form, not something people browse for. */
+const CATCH_ALL = new Set(["other", "others", "misc", "miscellaneous"]);
+const browsable = (list: HomeType[]): HomeType[] => list.filter((t) => !CATCH_ALL.has(t.name.trim().toLowerCase()));
 
 const cityOf = (e: Entry): string => e.city.split(",")[0]!.trim().toLowerCase();
 const by = (now: number, taste: Taste, limit: number) => (list: Entry[]): Entry[] => rank(list, taste, now, limit);
@@ -137,6 +158,7 @@ export function buildHome(input: HomeInput): HomeSection[] {
     const around: HomeShowAll = place && row.nearby_only ? { lat: place.latitude, lng: place.longitude, radius_km: radius } : {};
     let items: Entry[] = [];
     let cities: HomeCity[] = [];
+    let types: HomeType[] = [];
     let showAll: HomeShowAll | null = null;
     let subtitle = row.subtitle;
 
@@ -199,18 +221,28 @@ export function buildHome(input: HomeInput): HomeSection[] {
       case "cities":
         cities = input.cities.filter((c) => c.listing_count > 0).slice(0, limit);
         break;
+      case "shoot_types":
+        types = browsable(input.shootTypes).slice(0, limit);
+        break;
+      case "space_types":
+        types = browsable(input.spaceTypes).slice(0, limit);
+        break;
     }
+    // Two across never ends on a half-empty line.
+    if (row.layout === "grid" && items.length > 2 && items.length % 2 === 1) items = items.slice(0, -1);
 
-    if (items.length === 0 && cities.length === 0) continue;
+    if (items.length === 0 && cities.length === 0 && types.length === 0) continue;
     if (row.kind !== "recently_viewed") items.forEach((e) => shown.add(e.id));
     const words = { place: placePhrase(place && (row.nearby_only || row.kind === "near") ? place : null), price: row.price_max_minor ? rupees(row.price_max_minor) : "", city: row.city ?? "", brand: input.brand };
     out.push({
       id: row.id,
       kind: row.kind,
+      layout: row.layout,
       title: fillWords(row.title, words),
       subtitle: fillWords(subtitle, words),
       items: items.map((e) => (e.distance_km === null ? e.card : { ...e.card, distance_km: Math.round(e.distance_km * 10) / 10 })),
       cities,
+      types,
       show_all: showAll,
     });
   }

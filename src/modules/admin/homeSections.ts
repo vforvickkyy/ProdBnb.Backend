@@ -3,8 +3,12 @@ import { z } from "zod";
 import { NotFoundError, ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 import { created, ok } from "../../utils/respond";
-import { HOME_KINDS, type HomeSectionRow } from "../home/home.build";
+import { HOME_KINDS, HOME_LAYOUTS, type HomeSectionRow } from "../home/home.build";
 import { forgetHome, HOME_COLUMNS } from "../home/home.service";
+import { discardCover, presignCoverUpload, verifyUploadedCover } from "../../lib/coverUploads";
+import { publicUrlFor } from "../../lib/r2";
+import { clearSiteConfigCache } from "../site/integrations.service";
+import type { CoverCompleteInput, CoverUploadRequestInput } from "./admin.schema";
 import { writeAuditLog } from "./audit.service";
 
 /**
@@ -24,6 +28,7 @@ const fields = {
   radius_km: z.number().min(1).max(200),
   nearby_only: z.boolean(),
   item_limit: z.number().int().min(1).max(20),
+  layout: z.enum(HOME_LAYOUTS),
 };
 
 export const homeSectionIdParamSchema = z.object({ sectionId: uuid });
@@ -40,6 +45,7 @@ export const homeSectionCreateSchema = z
     radius_km: fields.radius_km.default(25),
     nearby_only: fields.nearby_only.default(false),
     item_limit: fields.item_limit.default(10),
+    layout: fields.layout.default("row"),
   })
   .strict();
 export type HomeSectionCreateInput = z.infer<typeof homeSectionCreateSchema>;
@@ -67,7 +73,10 @@ export const adminHomeSectionSchema = z.object({
   radius_km: z.number(),
   nearby_only: z.boolean(),
   item_limit: z.number().int(),
+  layout: z.enum(HOME_LAYOUTS),
 });
+
+export const adminHomeHeroSchema = z.object({ image_url: z.string().nullable() });
 
 /** What each kind can't do without. */
 export function missingFor(row: Pick<HomeSectionRow, "kind" | "collection_id" | "city" | "price_max_minor">): string | null {
@@ -145,4 +154,44 @@ export async function deleteHomeSectionHandler(req: Request, res: Response): Pro
   forgetHome();
   await writeAuditLog(req.user!.id, "ADMIN_DELETED_CATALOG_ITEM", "catalog_item", sectionId, null, { kind: "home_sections", name: before.title });
   ok(res, { deleted: true });
+}
+
+// -- The big photo behind the search box ---------------------------------------------------------------
+
+const HERO_PREFIX = "site/hero";
+
+async function heroRow(): Promise<{ id: string; hero_storage_key: string | null }> {
+  const { data, error } = await adminClient.from("site_settings").select("id, hero_storage_key").eq("singleton", true).single();
+  if (error) throw error;
+  return data as { id: string; hero_storage_key: string | null };
+}
+
+const heroBody = (key: string | null) => ({ image_url: key ? publicUrlFor(key) : null });
+
+async function setHero(actorId: string, key: string | null) {
+  const before = await heroRow();
+  if (key) await verifyUploadedCover(HERO_PREFIX, key);
+  const { error } = await adminClient.from("site_settings").update({ hero_storage_key: key, updated_by: actorId }).eq("id", before.id);
+  if (error) throw error;
+  forgetHome();
+  clearSiteConfigCache();
+  if (before.hero_storage_key !== key) await discardCover(before.hero_storage_key);
+  await writeAuditLog(actorId, "ADMIN_UPDATED_SETTINGS", "site", before.id, null, { area: "home_hero", change: key ? "set" : "removed" });
+  return heroBody(key);
+}
+
+export async function getHomeHeroHandler(_req: Request, res: Response): Promise<void> {
+  ok(res, heroBody((await heroRow()).hero_storage_key));
+}
+
+export async function postHomeHeroUploadHandler(req: Request, res: Response): Promise<void> {
+  created(res, await presignCoverUpload(HERO_PREFIX, req.valid!.body as CoverUploadRequestInput));
+}
+
+export async function putHomeHeroHandler(req: Request, res: Response): Promise<void> {
+  ok(res, await setHero(req.user!.id, (req.valid!.body as CoverCompleteInput).storage_key));
+}
+
+export async function deleteHomeHeroHandler(req: Request, res: Response): Promise<void> {
+  ok(res, await setHero(req.user!.id, null));
 }
