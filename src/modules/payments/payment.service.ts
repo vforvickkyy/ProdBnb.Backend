@@ -311,10 +311,11 @@ async function applyPaymentStatusUpdate(
 
 /** Everything that happens once a payment succeeds or fails: who is told, and the booker's papers. */
 async function settlePayment(payment: PaymentDetail, outcome: "success" | "failed"): Promise<void> {
-  const tellBooker = async (): Promise<void> => {
+  const tellBooker = async (invoiceId: string | null = null): Promise<void> => {
     const bookerId = await getBookerId(payment.booking_id);
     if (!bookerId) return;
-    await (outcome === "success" ? notifyPaymentSuccess : notifyPaymentFailed)(bookerId, payment.booking_id, payment.id);
+    if (outcome === "success") await notifyPaymentSuccess(bookerId, payment.booking_id, payment.id, invoiceId);
+    else await notifyPaymentFailed(bookerId, payment.booking_id, payment.id);
     trackServerEvent(bookerId, outcome === "success" ? "payment succeeded" : "payment failed", {
       booking_id: payment.booking_id,
       payment_id: payment.id,
@@ -336,12 +337,20 @@ async function settlePayment(payment: PaymentDetail, outcome: "success" | "faile
 
   // A numbered receipt for the money, always; the tax invoice only once the booking is also confirmed (an instant
   // booking is; a request waits for the host). Anything missed shows up in the admin and can be issued from there.
-  const papers = async (): Promise<void> => {
+  // Both are issued before the booker is told, so that an instant booking's payment email carries the two together.
+  // The invoice's id comes back only when it should go out by itself (the "email invoices automatically" switch).
+  const papers = async (): Promise<string | null> => {
     await issueReceiptForPayment(payment.id).catch((error) => console.error(`Receipt for payment ${payment.id} not issued:`, error));
-    await issueInvoiceForPayment(payment.id).catch((error) => console.error(`Invoice for payment ${payment.id} not issued:`, error));
+    try {
+      const invoice = await issueInvoiceForPayment(payment.id, { send: false });
+      return invoice && (await getInvoiceSettings()).auto_send ? invoice.id : null;
+    } catch (error) {
+      console.error(`Invoice for payment ${payment.id} not issued:`, error);
+      return null;
+    }
   };
 
-  const results = await Promise.allSettled(outcome === "success" ? [tellHost(), tellBooker(), papers()] : [tellBooker()]);
+  const results = await Promise.allSettled(outcome === "success" ? [tellHost(), papers().then(tellBooker)] : [tellBooker()]);
   for (const r of results) if (r.status === "rejected") console.error(`Payment ${payment.id}: a follow-up step failed:`, r.reason);
 }
 

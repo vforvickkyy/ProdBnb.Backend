@@ -510,6 +510,29 @@ export async function sendInvoice(id: string, opts: { via: "auto" | "manual"; to
   return getInvoice(id);
 }
 
+/**
+ * The invoice went out attached to another email: an instant booking gets its receipt and invoice together
+ * in the "Payment received" email. Records it the way `sendInvoice` does. Never throws into the send.
+ */
+export async function recordAttachedInvoice(id: string, to: string, failure?: string): Promise<void> {
+  try {
+    const invoice = await getInvoice(id);
+    if (failure !== undefined) {
+      if (invoice.delivery_status === "sent") return; // the team sent it by hand meanwhile
+      await adminClient.from("invoices").update({ delivery_status: "failed", last_error: failure.slice(0, 300) }).eq("id", id);
+      await adminClient.from("invoice_events").insert({ invoice_id: id, kind: "failed", to_email: to, error: failure.slice(0, 300) });
+      return;
+    }
+    await adminClient
+      .from("invoices")
+      .update({ delivery_status: "sent", sent_via: invoice.sent_via ?? "auto", sent_at: new Date().toISOString(), sent_to: to, send_count: invoice.send_count + 1, last_error: null })
+      .eq("id", id);
+    await adminClient.from("invoice_events").insert({ invoice_id: id, kind: "sent_auto", to_email: to });
+  } catch (error) {
+    console.error(`Sending of invoice ${id} not recorded:`, error);
+  }
+}
+
 // -- Lists -----------------------------------------------------------------------------------------------
 
 export type InvoiceFilter = "all" | "pending" | "sent_auto" | "sent_manual" | "failed";
@@ -790,7 +813,7 @@ export async function receiptPdf(paymentId: string): Promise<{ pdf: Uint8Array; 
         : [{ label: "Total paid (INR)", amount: receipt.amount_minor_units, strong: true }]),
     ],
     amountInWords: amountInWords(receipt.amount_minor_units - refunded),
-    footer: `${receipt.number} · This receipt confirms the payment above. The tax invoice is issued once the booking is confirmed.`,
+    footer: `${receipt.number} · This receipt confirms the payment above.${inv ? "" : " The tax invoice is issued once the booking is confirmed."}`,
   });
   return { pdf, to: receipt.received_from.email ?? null, name: receipt.received_from.name, filename: `${receipt.number.replace(/\//g, "-")}.pdf`, number: receipt.number };
 }

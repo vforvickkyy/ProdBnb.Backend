@@ -62,6 +62,8 @@ export interface EmailAttachment {
 
 export interface BuiltEmail extends RenderedEmail {
   attachments?: EmailAttachment[];
+  /** The tax invoice among the attachments, so its sending is recorded with it. */
+  invoiceId?: string;
 }
 
 type Data = Record<string, unknown>;
@@ -287,6 +289,12 @@ async function paymentSuccess(data: Data): Promise<BuiltEmail | null> {
   const b = await booking(data);
   if (!b) return null;
   const confirmed = b.status === "confirmed";
+  // `invoiceId` is there only when paying confirmed the booking: then both papers go in this one email.
+  // A request gets its invoice in its own email, once the host accepts.
+  const papers = await paymentPapers(str(data.paymentId), str(data.invoiceId));
+  const papersNote = papers.invoiceId
+    ? papers.receipt ? "Your receipt and tax invoice are attached." : "Your tax invoice is attached."
+    : `${papers.receipt ? "Your receipt is attached. " : ""}Your tax invoice comes in a separate email${confirmed ? "" : " once your booking is confirmed"}.`;
   const email = page(
     confirmed ? `Payment received, you're booked: ${b.location.title}` : `Payment received: ${b.location.title}`,
     confirmed ? "Your booking is confirmed." : "Your request is with the host.",
@@ -299,21 +307,26 @@ async function paymentSuccess(data: Data): Promise<BuiltEmail | null> {
           : `Hi ${b.booker.first_name}, thanks for your payment. Your request is now with ${b.host.first_name}, who'll accept or decline soon. If it's declined, you get a full refund.`,
       },
       { kind: "details", rows: [...bookingRows(b), ...amountRows(b)] },
-      { kind: "text", muted: true, text: "Your receipt is attached. Your tax invoice comes in a separate email." },
+      { kind: "text", muted: true, text: papersNote },
       { kind: "button", label: "View booking", url: bookerBooking(b) },
     ]
   );
-  const paymentId = str(data.paymentId);
-  if (paymentId) {
-    try {
-      const { receiptPdf } = await import("../invoices/invoices.service");
-      const receipt = await receiptPdf(paymentId);
-      return { ...email, attachments: [{ filename: receipt.filename, content: Buffer.from(receipt.pdf), contentType: "application/pdf" }] };
-    } catch (error) {
-      console.error(`Receipt for payment ${paymentId} not attached:`, error);
-    }
-  }
-  return email;
+  return { ...email, ...(papers.attachments.length ? { attachments: papers.attachments } : {}), ...(papers.invoiceId ? { invoiceId: papers.invoiceId } : {}) };
+}
+
+/** The receipt, and the invoice when there is one to send along. The email still goes if a PDF fails. */
+async function paymentPapers(paymentId: string, invoiceId: string): Promise<{ attachments: EmailAttachment[]; receipt: boolean; invoiceId: string | null }> {
+  const inv = await import("../invoices/invoices.service");
+  const pdf = (filename: string, content: Uint8Array): EmailAttachment => ({ filename, content: Buffer.from(content), contentType: "application/pdf" });
+  const [receipt, invoice] = await Promise.all([
+    paymentId
+      ? inv.receiptPdf(paymentId).then((r) => pdf(r.filename, r.pdf)).catch((error) => (console.error(`Receipt for payment ${paymentId} not attached:`, error), null))
+      : null,
+    invoiceId
+      ? inv.getInvoice(invoiceId).then(async (i) => pdf(`${i.number.replace(/\//g, "-")}.pdf`, await inv.invoicePdf(i))).catch((error) => (console.error(`Invoice ${invoiceId} not attached:`, error), null))
+      : null,
+  ]);
+  return { attachments: [receipt, invoice].filter((a) => a !== null), receipt: receipt !== null, invoiceId: invoice ? invoiceId : null };
 }
 
 async function paymentFailed(data: Data): Promise<BuiltEmail | null> {

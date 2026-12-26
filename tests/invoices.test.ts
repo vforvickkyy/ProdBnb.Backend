@@ -9,7 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 const mock = vi.hoisted(() => ({
   orders: new Map<string, { amount: number; currency: string; settled: boolean }>(),
   smtp: { connected: true, fail: false },
-  sent: [] as { to: string; subject: string; attachments?: { filename: string; content: Buffer }[] }[],
+  sent: [] as { to: string; subject: string; html?: string; attachments?: { filename: string; content: Buffer }[] }[],
 }));
 
 vi.mock("../src/modules/payments/providers/CashfreeProvider", () => ({
@@ -55,7 +55,7 @@ vi.mock("../src/modules/outreach/channels.service", async (original) => ({
 }));
 vi.mock("../src/modules/outreach/email", async (original) => ({
   ...(await original<typeof import("../src/modules/outreach/email")>()),
-  sendEmail: async (message: { to: string; subject: string; attachments?: { filename: string; content: Buffer }[] }) => {
+  sendEmail: async (message: { to: string; subject: string; html?: string; attachments?: { filename: string; content: Buffer }[] }) => {
     if (mock.smtp.fail) throw new Error("Mailbox unavailable");
     mock.sent.push(message);
     return "msg-1";
@@ -189,7 +189,13 @@ describe("invoices and receipts", () => {
     expect(ib!.sequence).toBe(ia!.sequence + 1);
     expect(ia!.seller).toMatchObject({ name: "TestCo", gstin: "27AABCT1234F1Z5", state: "Maharashtra" });
     expect(ia!.billed_to).toMatchObject({ name: "Riya Menon", email: booker.email, state: "Karnataka" });
-    expect(mock.sent.filter((m) => m.to === booker.email && m.subject.startsWith("Invoice "))).toHaveLength(2);
+    // Paying confirmed them, so the receipt and the invoice travel together: no separate invoice email.
+    expect(mock.sent.filter((m) => m.subject.startsWith("Invoice "))).toHaveLength(0);
+    const paid = mock.sent.filter((m) => m.to === booker.email && m.subject.startsWith("Payment received"));
+    expect(paid).toHaveLength(2);
+    expect(paid[0]!.attachments!.map((x) => x.filename)).toEqual([expect.stringMatching(/^RCPT-/), `${ia!.number.replace(/\//g, "-")}.pdf`]);
+    expect(paid[0]!.html).toContain("Your receipt and tax invoice are attached.");
+    expect(ia).toMatchObject({ send_count: 1, sent_to: booker.email });
 
     // Verifying again doesn't issue or send a second one.
     await request(app).post(`/v1/payments/${a.paymentId}/verify`).set(auth(booker));
@@ -285,6 +291,9 @@ describe("invoices and receipts", () => {
     expect(receipt!.number).toMatch(/^RCPT\/\d{2}-\d{2}\/\d{4}$/);
     // Paid but not yet accepted: an advance, so no tax invoice yet.
     expect(await invoiceFor(p.id)).toBeNull();
+    const payment = mock.sent.find((m) => m.to === booker.email && m.subject.startsWith("Payment received"))!;
+    expect(payment.attachments!.map((x) => x.filename)).toEqual([expect.stringMatching(/^RCPT-/)]);
+    expect(payment.html).toContain("comes in a separate email once your booking is confirmed");
     const before = await request(app).get(`/v1/bookings/${p.id}`).set(auth(booker));
     expect(before.body.data.booking_code).toMatch(/^HKB-[0-9A-Z]{7}$/);
 
@@ -292,6 +301,9 @@ describe("invoices and receipts", () => {
     const inv = await invoiceFor(p.id);
     expect(inv).toMatchObject({ total_minor_units: p.total });
     expect(inv!.details.booking_ref).toBe(before.body.data.booking_code);
+    // Accepted later by the host: the invoice has its own email.
+    expect(inv).toMatchObject({ delivery_status: "sent", sent_via: "auto" });
+    expect(mock.sent.filter((m) => m.subject.startsWith(`Invoice ${inv!.number}`))).toHaveLength(1);
 
     const refund = await request(app).post(`/v1/admin/payments/${p.paymentId}/refunds`).set(auth(finance)).send({ amount_minor_units: 20000, reason: "Shoot shortened" });
     expect(refund.status, JSON.stringify(refund.body)).toBeLessThan(300);

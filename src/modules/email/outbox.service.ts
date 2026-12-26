@@ -4,7 +4,7 @@ import { smtpCredentials } from "../outreach/channels.service";
 import { sendEmail } from "../outreach/email";
 import { queueSmsForEmail } from "../sms/outbox.service";
 import { emailOf } from "./context";
-import { buildEmail, EMAIL_TEMPLATES, EmailTemplate } from "./templates";
+import { BuiltEmail, buildEmail, EMAIL_TEMPLATES, EmailTemplate } from "./templates";
 
 /**
  * The email outbox (migration 20261125100000_email_outbox.sql).
@@ -128,6 +128,12 @@ async function hasBounced(email: string): Promise<boolean> {
   return data?.reason === "bounced";
 }
 
+/** Loaded when needed: the invoices module itself reaches this one. */
+async function recordInvoice(invoiceId: string, to: string, failure?: string): Promise<void> {
+  const { recordAttachedInvoice } = await import("../invoices/invoices.service");
+  await recordAttachedInvoice(invoiceId, to, failure);
+}
+
 /** Claims a queued row (so two workers never send the same email) and sends it. */
 async function deliver(row: OutboxRow): Promise<OutboxRow["status"]> {
   const { data: claimed } = await adminClient
@@ -140,6 +146,7 @@ async function deliver(row: OutboxRow): Promise<OutboxRow["status"]> {
   if (!claimed) return row.status;
 
   const attempts = row.attempts + 1;
+  let built: BuiltEmail | null = null;
   try {
     if (sender === sendEmail && !(await smtpCredentials().catch(() => null))) {
       throw new Error("Email isn't connected yet (Messaging → Email in the admin).");
@@ -151,7 +158,7 @@ async function deliver(row: OutboxRow): Promise<OutboxRow["status"]> {
         .eq("id", row.id);
       return "skipped";
     }
-    const built = await buildEmail(row.template, row.data, row.user_id ?? "");
+    built = await buildEmail(row.template, row.data, row.user_id ?? "");
     if (!built) {
       await adminClient.from("email_outbox").update({ status: "skipped", attempts, locked_until: null, last_error: null }).eq("id", row.id);
       return "skipped";
@@ -161,9 +168,11 @@ async function deliver(row: OutboxRow): Promise<OutboxRow["status"]> {
       .from("email_outbox")
       .update({ status: "sent", subject: built.subject, attempts, sent_at: new Date().toISOString(), provider_message_id: messageId, last_error: null, locked_until: null })
       .eq("id", row.id);
+    if (built.invoiceId) await recordInvoice(built.invoiceId, row.to_email);
     return "sent";
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).slice(0, 500);
+    if (built?.invoiceId) await recordInvoice(built.invoiceId, row.to_email, message);
     const giveUp = attempts >= MAX_ATTEMPTS;
     const wait = BACKOFF_MINUTES[Math.min(attempts - 1, BACKOFF_MINUTES.length - 1)]!;
     await adminClient

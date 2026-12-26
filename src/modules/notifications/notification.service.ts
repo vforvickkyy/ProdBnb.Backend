@@ -588,8 +588,10 @@ export async function notifyBookingCancelled(recipientId: string, bookingId: str
  * the host sent), the booker gets ONE push, "Booking confirmed ... ₹X is paid", plus the
  * confirmation email; the payment itself goes in the in-app list and its receipt email without a
  * second push. For a request still waiting for the host, the payment push says so.
+ *
+ * `invoiceId`: the tax invoice to attach next to the receipt, when paying also confirmed the booking.
  */
-export async function notifyPaymentSuccess(bookerId: string, bookingId: string, paymentId: string): Promise<void> {
+export async function notifyPaymentSuccess(bookerId: string, bookingId: string, paymentId: string, invoiceId: string | null = null): Promise<void> {
   const amount = await paymentAmount(paymentId);
   const facts = await loadBookingFacts(bookingId);
   const confirmsBooking = facts?.status === "confirmed";
@@ -601,7 +603,7 @@ export async function notifyPaymentSuccess(bookerId: string, bookingId: string, 
     entityId: bookingId,
     data: { payment_id: paymentId },
     sourceEventId: `payment:${paymentId}:payment_success`,
-    email: { template: "payment_success", data: { bookingId, paymentId } },
+    email: { template: "payment_success", data: { bookingId, paymentId, ...(invoiceId ? { invoiceId } : {}) } },
     push: !confirmsBooking,
   });
   if (confirmsBooking) {
