@@ -65,3 +65,11 @@ The API runs in Mumbai (`bom1`); the website and admin too.
 13. **Later:** Cashfree production keys (code change: `CASHFREE_ENV` only accepts `test` today),
     APNs production gateway (`APNS_ENVIRONMENT` only accepts `sandbox`), Supabase Pro and
     leaked-password protection.
+14. **Sign-in address (production only, the owner's decision):** on heken-production add the Custom Domain
+    add-on (about $10 a month) for `auth.heken.co`. In Cloudflare: CNAME `auth` ->
+    `rvnfqqljzjofknyopfyy.supabase.co` (DNS only, not proxied) and the TXT record Supabase shows. Add
+    `https://auth.heken.co/auth/v1/callback` to Google (and the Apple Services ID) **before** pressing Activate.
+15. **Supabase settings a new project does not have**, all found when staging moved to Mumbai: emails per hour
+    (starts at 2, which blocks sign-ups; staging has 30), Phone provider on, Send Email and Send SMS hooks,
+    leaked-password protection, Auth database connections as a percentage, and the `cron.job` schedules.
+16. **Apple sign-in on the website** needs the Services ID secret key in Supabase; it expires every 6 months.
