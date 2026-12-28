@@ -7,7 +7,7 @@ Android apps are final. Until then all work and testing happens on **staging**.
 
 | | Production (`main` branch) | Staging (`staging` branch, and every preview) |
 |---|---|---|
-| Database | Supabase `heken-production` (`rvnfqqljzjofknyopfyy`, Mumbai), empty | Supabase `heken-staging` (`yspyemtiepgcoovjrgin`, Singapore) |
+| Database | Supabase `heken-production` (`rvnfqqljzjofknyopfyy`, Mumbai), empty | Supabase `heken-staging-mumbai` (`fhrrpwkbbwhiwbqvfhop`, Mumbai) |
 | Website | https://heken.co (www redirects) | https://staging.heken.co |
 | Admin | https://admin.heken.co | https://admin-staging.heken.co |
 | API | https://api.heken.co | https://api-staging.heken.co |
