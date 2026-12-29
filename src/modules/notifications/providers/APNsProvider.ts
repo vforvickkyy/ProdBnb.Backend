@@ -148,9 +148,12 @@ export class APNsProvider implements NotificationProvider {
   async send(input: SendPushInput): Promise<SendPushResult> {
     const payload = JSON.stringify(buildApnsPayload(input));
 
-    const session = http2.connect(this.hostFor(input.environment));
+    // Node gives each of Apple's addresses only 250 ms by default, too little on a busy moment.
+    const session = http2.connect(this.hostFor(input.environment), { autoSelectFamilyAttemptTimeout: 2_000 } as http2.SecureClientSessionOptions);
     try {
       const result = await new Promise<SendPushResult>((resolve, reject) => {
+        // Without a listener a failed connection is an uncaught error, which stops the whole server.
+        session.on("error", reject);
         const stream = session.request({
           ":method": "POST",
           ":path": `/3/device/${encodeURIComponent(input.deviceToken)}`,
