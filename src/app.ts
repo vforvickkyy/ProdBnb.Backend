@@ -79,6 +79,12 @@ export function createApp(): Express {
   app.set("trust proxy", 1);
 
   app.use(helmet());
+  // How long this server has been running, in seconds: tells a slow request that had to start a server
+  // (0 or 1) from one that was slow for another reason.
+  app.use((_req, res, next) => {
+    res.set("X-Server-Age", String(Math.floor(process.uptime())));
+    next();
+  });
   // Browser origins allowed to call the API: CORS_ORIGINS (the admin console, staging/preview
   // sites) plus -- Console 3 -- the website's primary domain as chosen in the admin console
   // (Website → Domains), so switching domains never needs a backend redeploy.
