@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "crypto";
-import nodemailer, { Transporter } from "nodemailer";
+import type { Transporter } from "nodemailer";
+import { loadNodemailer } from "../../lib/lazy";
 import { ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
 import { smtpCredentials } from "./channels.service";
@@ -75,7 +76,7 @@ async function getTransport(): Promise<Senders> {
   if (!transport || transport.version !== version) {
     transport = {
       version,
-      transporter: nodemailer.createTransport({
+      transporter: (await loadNodemailer()).createTransport({
         host: config.host,
         port: config.port,
         secure: config.secure,

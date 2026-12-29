@@ -1,4 +1,5 @@
-import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
+import type { PDFDocument, PDFFont, PDFPage } from "pdf-lib";
+import { loadPdfLib, rgb } from "../../lib/lazy";
 import type { PdfLogo } from "./logo";
 
 /**
@@ -168,6 +169,7 @@ class Writer {
 }
 
 export async function renderPdf(input: PdfDocInput): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts } = await loadPdfLib();
   const doc = await PDFDocument.create();
   doc.setTitle(pdfSafe(`${input.title}${input.number ? ` ${input.number}` : ""}`));
   doc.setCreator(pdfSafe(input.seller.name));

@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { loadWebPush } from "../../../lib/lazy";
 import { NotificationProvider, SendPushInput, SendPushResult } from "./NotificationProvider";
 
 /**
@@ -14,8 +14,8 @@ export interface WebPushCredentials {
   subject: string;
 }
 
-export function generateVapidKeys(): { publicKey: string; privateKey: string } {
-  return webpush.generateVAPIDKeys();
+export async function generateVapidKeys(): Promise<{ publicKey: string; privateKey: string }> {
+  return (await loadWebPush()).generateVAPIDKeys();
 }
 
 export class WebPushProvider implements NotificationProvider {
@@ -31,6 +31,7 @@ export class WebPushProvider implements NotificationProvider {
     if (!input.webPushKeys) {
       return { status: "invalid_token", providerMessageId: null, errorReason: "MissingSubscriptionKeys" };
     }
+    const webpush = await loadWebPush();
     try {
       const result = await webpush.sendNotification(
         { endpoint: input.deviceToken, keys: input.webPushKeys },

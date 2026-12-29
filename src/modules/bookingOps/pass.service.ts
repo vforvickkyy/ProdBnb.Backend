@@ -1,5 +1,5 @@
-import { PDFDocument, PDFFont, PDFPage, rgb, StandardFonts } from "pdf-lib";
-import QRCode from "qrcode";
+import type { PDFFont, PDFPage } from "pdf-lib";
+import { loadPdfLib, loadQrCode, rgb } from "../../lib/lazy";
 import { env } from "../../config/env";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../../errors/AppError";
 import { codeCore, parseBookingLookup } from "../../lib/bookingCode";
@@ -29,6 +29,7 @@ export function passLink(code: string, token: string): string {
 }
 
 export async function qrSvg(text: string): Promise<string> {
+  const QRCode = await loadQrCode();
   return QRCode.toString(text, { type: "svg", errorCorrectionLevel: "M", margin: 1, color: { dark: "#111111", light: "#ffffff" } });
 }
 
@@ -281,6 +282,7 @@ export async function passPdf(bookingId: string, viewer: { id: string; isAdmin: 
 }
 
 async function renderPassPdf(ctx: BookingContext, row: BookingRefRow, audience: PassAudience): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts } = await loadPdfLib();
   const doc = await PDFDocument.create();
   doc.setTitle(`${row.booking_code} booking ${audience === "host" ? "sheet" : "pass"}`);
   doc.setAuthor(env.BRAND_NAME);
@@ -338,6 +340,7 @@ async function renderPassPdf(ctx: BookingContext, row: BookingRefRow, audience: 
 
   if (withQr) {
     const link = passLink(row.booking_code, row.pass_token);
+    const QRCode = await loadQrCode();
     const qr = QRCode.create(link, { errorCorrectionLevel: "M" });
     const n = qr.modules.size;
     const size = 170;

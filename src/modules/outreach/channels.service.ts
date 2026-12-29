@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { loadWebPush } from "../../lib/lazy";
 import { apnsPrivateKeyProblem, env, normalizeApnsPrivateKey } from "../../config/env";
 import { ValidationError } from "../../errors/AppError";
 import { adminClient } from "../../lib/supabase";
@@ -242,7 +242,10 @@ async function existingRow(channel: ChannelName): Promise<ChannelRow | null> {
  * Split a channel form into (non-secret config, secret JSON). A secret field left blank on an
  * existing channel keeps the stored secret -- the form never has it to send back.
  */
-function prepare(input: SaveChannelInput, existing: ChannelRow | null): { config: Record<string, unknown>; secret: string | null; generated?: { public_key: string } } {
+async function prepare(
+  input: SaveChannelInput,
+  existing: ChannelRow | null
+): Promise<{ config: Record<string, unknown>; secret: string | null; generated?: { public_key: string } }> {
   switch (input.channel) {
     case "smtp": {
       const config: SmtpConfig = {
@@ -294,7 +297,7 @@ function prepare(input: SaveChannelInput, existing: ChannelRow | null): { config
     }
     case "webpush": {
       if (input.generate_keys) {
-        const keys = generateVapidKeys();
+        const keys = await generateVapidKeys();
         return {
           config: { public_key: keys.publicKey, subject: input.subject },
           secret: JSON.stringify({ private_key: keys.privateKey }),
@@ -302,6 +305,7 @@ function prepare(input: SaveChannelInput, existing: ChannelRow | null): { config
         };
       }
       if (input.public_key && input.private_key) {
+        const webpush = await loadWebPush();
         try {
           webpush.setVapidDetails(input.subject, input.public_key, input.private_key);
         } catch (error) {
@@ -319,7 +323,7 @@ function prepare(input: SaveChannelInput, existing: ChannelRow | null): { config
 
 export async function saveChannel(actorId: string, input: SaveChannelInput): Promise<ChannelStatus> {
   const existing = await existingRow(input.channel);
-  const { config, secret } = prepare(input, existing);
+  const { config, secret } = await prepare(input, existing);
   const { data: id, error } = await adminClient.rpc("messaging_channel_save", {
     _channel: input.channel,
     _config: config,
@@ -411,6 +415,7 @@ export async function verifyPushCredentials(channel: "apns" | "fcm" | "webpush")
   if (!stored) {
     return { ok: false, detail: "Web Push is not connected." };
   }
+  const webpush = await loadWebPush();
   try {
     webpush.setVapidDetails(stored.credentials.subject, stored.credentials.publicKey, stored.credentials.privateKey);
     return { ok: true, detail: "VAPID key pair is valid." };

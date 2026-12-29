@@ -1,30 +1,27 @@
-import {
-  CORSRule,
-  DeleteObjectCommand,
-  GetBucketCorsCommand,
-  GetObjectCommand,
-  HeadBucketCommand,
-  HeadObjectCommand,
-  PutBucketCorsCommand,
-  PutObjectCommand,
-  S3Client,
-} from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import type { CORSRule, S3Client } from "@aws-sdk/client-s3";
 import { env } from "../config/env";
+import { loadS3, loadS3Presigner } from "./lazy";
 
 /**
  * R2 is S3-compatible, so the standard AWS SDK v3 client works against it
  * directly — just point `endpoint` at the account's R2 endpoint and use
  * region "auto" (Cloudflare's documented approach for presigned URLs).
+ * Made on first use: the SDK is large and most requests never touch storage.
  */
-const client = new S3Client({
-  region: "auto",
-  endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-  credentials: {
-    accessKeyId: env.R2_ACCESS_KEY_ID,
-    secretAccessKey: env.R2_SECRET_ACCESS_KEY,
-  },
-});
+let sharedClient: S3Client | null = null;
+
+async function storage() {
+  const sdk = await loadS3();
+  sharedClient ??= new sdk.S3Client({
+    region: "auto",
+    endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: env.R2_ACCESS_KEY_ID,
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    },
+  });
+  return { sdk, client: sharedClient };
+}
 
 /** Deterministic, collision-free, extension-less object key for one media item. */
 export function objectKeyFor(locationId: string, mediaId: string): string {
@@ -47,7 +44,8 @@ export interface PresignedUpload {
  * can't upload a different content-type or a larger file than declared.
  */
 export async function presignUpload(key: string, contentType: string, contentLength: number): Promise<PresignedUpload> {
-  const command = new PutObjectCommand({
+  const [{ sdk, client }, { getSignedUrl }] = await Promise.all([storage(), loadS3Presigner()]);
+  const command = new sdk.PutObjectCommand({
     Bucket: env.R2_BUCKET_NAME,
     Key: key,
     ContentType: contentType,
@@ -66,12 +64,14 @@ export async function presignUpload(key: string, contentType: string, contentLen
  * around for long or guessed. One hour by default.
  */
 export async function presignDownload(key: string, expiresIn = 3600): Promise<string> {
-  return getSignedUrl(client, new GetObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }), { expiresIn });
+  const [{ sdk, client }, { getSignedUrl }] = await Promise.all([storage(), loadS3Presigner()]);
+  return getSignedUrl(client, new sdk.GetObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }), { expiresIn });
 }
 
 export async function putObject(key: string, body: Buffer, contentType: string): Promise<void> {
+  const { sdk, client } = await storage();
   await client.send(
-    new PutObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key, Body: body, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable" })
+    new sdk.PutObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key, Body: body, ContentType: contentType, CacheControl: "public, max-age=31536000, immutable" })
   );
 }
 
@@ -82,8 +82,9 @@ export interface R2ObjectInfo {
 
 /** Returns null if nothing exists at that key yet — never throws for "not found". */
 export async function headObject(key: string): Promise<R2ObjectInfo | null> {
+  const { sdk, client } = await storage();
   try {
-    const result = await client.send(new HeadObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }));
+    const result = await client.send(new sdk.HeadObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }));
     return { contentType: result.ContentType, contentLength: result.ContentLength };
   } catch (error) {
     const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
@@ -96,7 +97,8 @@ export async function headObject(key: string): Promise<R2ObjectInfo | null> {
 }
 
 export async function deleteObject(key: string): Promise<void> {
-  await client.send(new DeleteObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }));
+  const { sdk, client } = await storage();
+  await client.send(new sdk.DeleteObjectCommand({ Bucket: env.R2_BUCKET_NAME, Key: key }));
 }
 
 /**
@@ -104,8 +106,9 @@ export async function deleteObject(key: string): Promise<void> {
  * reads no object and writes nothing. Throws with the SDK's error name only -- never credentials.
  */
 export async function checkBucketAccess(): Promise<void> {
+  const { sdk, client } = await storage();
   try {
-    await client.send(new HeadBucketCommand({ Bucket: env.R2_BUCKET_NAME }));
+    await client.send(new sdk.HeadBucketCommand({ Bucket: env.R2_BUCKET_NAME }));
   } catch (error) {
     const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
     const name = (error as { name?: string }).name ?? "Error";
@@ -119,8 +122,9 @@ export async function checkBucketAccess(): Promise<void> {
  * origin. The iOS app is not a browser and never needed this.
  */
 export async function getBucketCorsRules(): Promise<CORSRule[]> {
+  const { sdk, client } = await storage();
   try {
-    const result = await client.send(new GetBucketCorsCommand({ Bucket: env.R2_BUCKET_NAME }));
+    const result = await client.send(new sdk.GetBucketCorsCommand({ Bucket: env.R2_BUCKET_NAME }));
     return result.CORSRules ?? [];
   } catch (error) {
     const name = (error as { name?: string; Code?: string }).name ?? (error as { Code?: string }).Code;
@@ -154,6 +158,7 @@ export async function allowBrowserUploads(origins: string[]): Promise<CORSRule[]
     ...existing,
     { AllowedOrigins: missing, AllowedMethods: ["PUT", "GET", "HEAD"], AllowedHeaders: ["content-type"], MaxAgeSeconds: 3600 },
   ];
-  await client.send(new PutBucketCorsCommand({ Bucket: env.R2_BUCKET_NAME, CORSConfiguration: { CORSRules: rules } }));
+  const { sdk, client } = await storage();
+  await client.send(new sdk.PutBucketCorsCommand({ Bucket: env.R2_BUCKET_NAME, CORSConfiguration: { CORSRules: rules } }));
   return rules;
 }
