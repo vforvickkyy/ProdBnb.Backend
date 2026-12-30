@@ -96,6 +96,9 @@ export function createApp(): Express {
           .then((config) => callback(null, config.site.url === origin))
           .catch(() => callback(null, false));
       },
+      // Browsers ask permission (an OPTIONS call) before every signed-in request, and forget the answer
+      // after 5 seconds unless told how long to keep it. Two hours is the most Chrome accepts.
+      maxAge: 7200,
     })
   );
 
